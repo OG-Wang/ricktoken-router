@@ -1,0 +1,83 @@
+name: release
+
+# 打 v 开头的 tag 就自动构建六个平台并发布 Release。
+# 也可以在 Actions 页面手动触发，用于重跑失败的构建。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（必须已经存在，例如 v1.1.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # binutils 提供 strings，敏感信息扫描脚本要用；
+      # ripgrep 不在 runner 默认镜像里，必须显式装。
+      - name: 安装打包依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip unzip ripgrep binutils
+
+      - name: 构建并打包六个平台
+        env:
+          # 默认的华为云镜像是给国内网络准备的，runner 在境外走官方源更快更稳。
+          RICKTOKEN_NUGET_SOURCE: https://api.nuget.org/v3/index.json
+          RICKTOKEN_NUGET_FALLBACK_SOURCE: https://api.nuget.org/v3/index.json
+          DOTNET_NOLOGO: 'true'
+          DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+        run: ./scripts/package-release.sh
+
+      - name: 汇总产物
+        run: |
+          ls -lh artifacts/packages/
+          echo '--- SHA256 ---'
+          cat artifacts/packages/SHA256SUMS.txt
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          notes=$(cat <<'EOF'
+          按你的系统和架构选择对应的压缩包下载。解压后有三个目录：
+
+          - `web/` —— 浏览器控制台，双平台标签页在这里
+          - `desktop/` —— 桌面程序
+          - `cli/` —— 命令行
+
+          三者共用同一份配置，任选其一即可。首次使用请看压缩包里的 `README.md`，
+          其中写清了访问口令的设置方式和 Token 的获取路径。
+
+          `SHA256SUMS.txt` 用于校验下载完整性。
+          EOF
+          )
+          gh release create "$TAG" \
+            artifacts/packages/*.zip \
+            artifacts/packages/SHA256SUMS.txt \
+            --title "$TAG" \
+            --notes "$notes"

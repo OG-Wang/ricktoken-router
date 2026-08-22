@@ -84,23 +84,26 @@ Web 控制台自带一道登录门，防止同一台机器上的其他程序或�
 **Windows（PowerShell）**
 
 ```powershell
-$env:RICKTOKEN_WEB_PASSWORD = '你自己设的至少十二位口令'
+$env:RICKTOKEN_WEB_PASSWORD = Read-Host '设置访问口令（至少 12 位）'
 .\web\ricktoken-router-web.exe
 ```
 
 **Windows（CMD）**
 
 ```cmd
-set RICKTOKEN_WEB_PASSWORD=你自己设的至少十二位口令
+set /p RICKTOKEN_WEB_PASSWORD=设置访问口令（至少 12 位）:
 web\ricktoken-router-web.exe
 ```
 
 **Linux / macOS**
 
 ```bash
-export RICKTOKEN_WEB_PASSWORD='你自己设的至少十二位口令'
+read -rsp '设置访问口令（至少 12 位）: ' RICKTOKEN_WEB_PASSWORD && echo
+export RICKTOKEN_WEB_PASSWORD
 ./web/ricktoken-router-web
 ```
+
+上面几种写法都是**回车后再输入口令**，而不是直接写在命令里——这样口令不会留在命令历史文件中。你也可以直接把口令写进赋值语句，方便但会留痕。
 
 > ⚠️ 环境变量只对**当前这个终端窗口**有效，必须在同一个窗口里接着启动程序。
 >
