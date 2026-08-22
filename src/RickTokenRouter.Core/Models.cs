@@ -1,0 +1,313 @@
+using System.Text.Json.Serialization;
+
+namespace RickTokenRouter.Core;
+
+public sealed class GroupUsageStatsPage
+{
+    [JsonPropertyName("items")]
+    public List<GroupUsageStat> Items { get; init; } = [];
+
+    [JsonPropertyName("total")]
+    public int Total { get; init; }
+
+    [JsonPropertyName("sample_limit")]
+    public int SampleLimit { get; init; }
+}
+
+public sealed class GroupUsageStat
+{
+    [JsonPropertyName("code")]
+    public string Code { get; init; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; init; } = string.Empty;
+
+    [JsonPropertyName("rate_multiplier")]
+    public double RateMultiplier { get; init; }
+
+    [JsonPropertyName("avg_ttft_ms")]
+    public double? AverageTtftMs { get; init; }
+
+    [JsonPropertyName("sample_count")]
+    public int SampleCount { get; init; }
+
+    [JsonPropertyName("last_sample_at")]
+    public DateTimeOffset? LastSampleAt { get; init; }
+
+    [JsonPropertyName("group_id")]
+    public long GroupId { get; init; }
+
+    // Newer API versions may expose the raw observations alongside aggregates.
+    [JsonPropertyName("samples")]
+    public List<GroupUsageSample> Samples { get; init; } = [];
+}
+
+public sealed class GroupUsageSample
+{
+    public DateTimeOffset? Timestamp { get; init; }
+
+    public double? FirstTokenLatencyMs { get; init; }
+}
+
+public sealed class ProviderStatus
+{
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    [JsonPropertyName("group_id")]
+    public long? GroupId { get; init; }
+
+    [JsonPropertyName("planType")]
+    public string PlanType { get; init; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; init; } = string.Empty;
+
+    [JsonPropertyName("priceMultiplier")]
+    public double PriceMultiplier { get; init; }
+
+    [JsonPropertyName("available")]
+    [JsonConverter(typeof(NullAsFalseBooleanJsonConverter))]
+    public bool Available { get; init; }
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    [JsonPropertyName("checkedAt")]
+    public DateTimeOffset? CheckedAt { get; init; }
+
+    [JsonPropertyName("firstTokenLatencyMs")]
+    public double? FirstTokenLatencyMs { get; init; }
+
+    public int UsageSampleCount { get; init; }
+
+    public double? LatencyConfidence { get; init; }
+
+    [JsonPropertyName("outputTokensPerSecond")]
+    public double? OutputTokensPerSecond { get; init; }
+
+    [JsonPropertyName("successRates")]
+    public Dictionary<string, double?> SuccessRates { get; init; } = [];
+
+    [JsonPropertyName("errorMessage")]
+    public string? ErrorMessage { get; init; }
+
+    [JsonPropertyName("warningReasons")]
+    public List<ProviderWarningReason> WarningReasons { get; init; } = [];
+
+    public double? SuccessRate6h => SuccessRates.TryGetValue("6h", out var value) ? value : null;
+
+    public bool HasWarnings => WarningReasons.Count > 0;
+}
+
+public sealed class ProviderWarningReason
+{
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = string.Empty;
+
+    [JsonPropertyName("message")]
+    public string Message { get; init; } = string.Empty;
+
+    [JsonPropertyName("count")]
+    public int? Count { get; init; }
+}
+
+public sealed class GroupInfo
+{
+    [JsonPropertyName("id")]
+    public long Id { get; init; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; init; } = string.Empty;
+
+    [JsonPropertyName("rate_multiplier")]
+    public double RateMultiplier { get; init; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = string.Empty;
+}
+
+public sealed class ApiKeyInfo
+{
+    [JsonPropertyName("id")]
+    public long Id { get; init; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    [JsonPropertyName("group_id")]
+    public long? GroupId { get; init; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = string.Empty;
+
+    [JsonPropertyName("group")]
+    public GroupInfo? Group { get; init; }
+}
+
+public sealed class PaginatedResponse<T>
+{
+    [JsonPropertyName("items")]
+    public List<T> Items { get; init; } = [];
+
+    [JsonPropertyName("total")]
+    public int Total { get; init; }
+
+    [JsonPropertyName("page")]
+    public int Page { get; init; }
+
+    [JsonPropertyName("page_size")]
+    public int PageSize { get; init; }
+
+    [JsonPropertyName("pages")]
+    public int Pages { get; init; }
+}
+
+public sealed record RoutingCriteria(
+    string Platform,
+    TimeSpan MaximumStatusAge,
+    IReadOnlyCollection<long>? BlacklistedGroupIds = null,
+    double MinimumConfidence = BalancedRoutingPolicy.DefaultMinimumConfidence);
+
+public sealed record RouteCandidate(
+    ProviderStatus Provider,
+    GroupInfo Group,
+    double EffectiveMultiplier,
+    bool HasUserRateOverride);
+
+public enum RoutingMode
+{
+    Economy,
+    Balanced,
+    Speed
+}
+
+public sealed record BalancedRoutingPolicy
+{
+    public const double DefaultMinimumScoreAdvantageToSwitch = 0.10;
+    public const double DefaultMinimumPriceMultiplier = 0;
+
+    // 以下三个默认值按 ricktoken.top 的实际情况调过，上游原值分别是
+    // 0.15 / 0.90 / 15 分钟——那套是照 RickToken.top 的价格带和请求密度定的。
+    //
+    // 倍率上限：ricktoken.top 25 个活跃分组里 13 个超过 0.15，含全部 Claude Max（1.2x / 1.3x）。
+    public const double DefaultMaximumPriceMultiplier = 1.5;
+    public const double DefaultConfidenceImpact = 1;
+    // 置信度：数据源是每 1200s 一轮的主动探测，不是 RickToken 那种每分钟上百条的用户请求。
+    // 半衰期 = MaximumStatusAge / 2 = 22.5 分钟，探测点最旧 20 分钟时 freshness ≈ 0.54，
+    // 实测置信度落在 0.46 ~ 0.93，0.90 永远够不到。
+    public const double DefaultMinimumConfidence = 0.40;
+
+    public string Platform { get; init; } = "openai";
+    public RoutingMode Mode { get; init; } = RoutingMode.Balanced;
+    // 15 分钟会把 1200s 间隔的探测数据整批判定为过期（freshness 归零，
+    // 置信度调到 0 也进不了候选池），而 Web 界面没有这一项的控件。
+    public TimeSpan MaximumStatusAge { get; init; } = TimeSpan.FromMinutes(45);
+    public double? PriceWeightOverride { get; init; }
+    public double? MinimumScoreAdvantageOverride { get; init; }
+    public double MinimumPriceMultiplier { get; init; } = DefaultMinimumPriceMultiplier;
+    public double MaximumPriceMultiplier { get; init; } = DefaultMaximumPriceMultiplier;
+    public double ConfidenceImpact { get; init; } = DefaultConfidenceImpact;
+    public double MinimumConfidence { get; init; } = DefaultMinimumConfidence;
+    public IReadOnlyCollection<long> BlacklistedGroupIds { get; init; } = [];
+
+    public double PriceWeight => PriceWeightOverride ?? Mode switch
+    {
+        RoutingMode.Economy => 0.90,
+        RoutingMode.Balanced => 0.50,
+        RoutingMode.Speed => 0.10,
+        _ => 0.50
+    };
+
+    public double LatencyWeight => 1 - PriceWeight;
+    public double MinimumScoreAdvantageToSwitch => MinimumScoreAdvantageOverride ??
+        DefaultMinimumScoreAdvantageToSwitch;
+
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Platform))
+        {
+            throw new ArgumentException("路由平台不能为空。", nameof(Platform));
+        }
+
+        if (MaximumStatusAge <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaximumStatusAge));
+        }
+
+        if (PriceWeight is <= 0 or >= 1 || !double.IsFinite(PriceWeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(PriceWeightOverride));
+        }
+
+        if (MinimumScoreAdvantageOverride is { } minimumScoreAdvantage &&
+            (minimumScoreAdvantage < 0 || !double.IsFinite(minimumScoreAdvantage)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(MinimumScoreAdvantageOverride));
+        }
+
+        if (MinimumPriceMultiplier < 0 ||
+            !double.IsFinite(MinimumPriceMultiplier) ||
+            !double.IsFinite(MaximumPriceMultiplier) ||
+            MaximumPriceMultiplier < MinimumPriceMultiplier)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaximumPriceMultiplier));
+        }
+
+        if (ConfidenceImpact is < 0 or > 2 || !double.IsFinite(ConfidenceImpact))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(ConfidenceImpact),
+                "置信度影响强度必须在 0 到 2 之间。");
+        }
+
+        if (MinimumConfidence is < 0 or > 1 || !double.IsFinite(MinimumConfidence))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(MinimumConfidence),
+                "最低置信度必须在 0 到 1 之间。");
+        }
+    }
+}
+
+public sealed record RouteEvaluation(
+    RouteCandidate? Recommended,
+    RouteCandidate? Baseline,
+    IReadOnlyList<RouteCandidate> EligibleCandidates,
+    IReadOnlyList<RouteCandidate> TradeoffCandidates,
+    double? MinimumMultiplier,
+    double PriceWeight,
+    double LatencyWeight,
+    double ConfidenceImpact,
+    double MinimumConfidence);
+
+public enum RouteDecisionReason
+{
+    NoCandidate,
+    InitialRoute,
+    CurrentRouteInvalid,
+    AlreadyOptimal,
+    ScoreAdvantageTooSmall,
+    BetterPrice,
+    FasterForWeightedTradeoff
+}
+
+public sealed record RouteDecision(
+    RouteCandidate? Current,
+    RouteCandidate? Target,
+    bool ShouldSwitch,
+    RouteDecisionReason Reason,
+    double PricePremiumPercent,
+    double? LatencyImprovementPercent,
+    DateTimeOffset EvaluatedAt);
+
+public sealed record RouteState
+{
+    public long? CurrentGroupId { get; init; }
+}

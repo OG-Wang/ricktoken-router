@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RickTokenRouter.Browser/RickTokenRouter.Browser.csproj" />
+    <Project Path="src/RickTokenRouter.Cli/RickTokenRouter.Cli.csproj" />
+    <Project Path="src/RickTokenRouter.Core/RickTokenRouter.Core.csproj" />
+    <Project Path="src/RickTokenRouter.Desktop/RickTokenRouter.Desktop.csproj" />
+    <Project Path="src/RickTokenRouter.Web/RickTokenRouter.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RickTokenRouter.Core.Tests/RickTokenRouter.Core.Tests.csproj" />
+  </Folder>
+</Solution>

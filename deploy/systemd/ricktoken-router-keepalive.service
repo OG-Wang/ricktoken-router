@@ -1,0 +1,6 @@
+[Unit]
+Description=Ensure RickTokenRouter service is running
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start ricktoken-router.service

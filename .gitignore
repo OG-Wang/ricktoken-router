@@ -1,0 +1,11 @@
+bin/
+obj/
+artifacts/
+.vs/
+.worktrees/
+.clawbench/
+docs/superpowers/
+src/RickTokenRouter.WinForms/
+tests/release-scan-*.fixture
+*.user
+*.suo

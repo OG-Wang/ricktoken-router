@@ -1,0 +1,2632 @@
+using RickTokenRouter.Core;
+using RickTokenRouter.Cli;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+var tests = new (string Name, Action Body)[]
+{
+    ("Bearer token normalization", TestBearerNormalization),
+    ("Token extraction from cookie", TestCookieTokenExtraction),
+    ("Null provider availability is unavailable", TestNullProviderAvailabilityIsUnavailable),
+    ("Provider hall timeline maps to usage stats", TestProviderHallTimelineMapsToUsageStats),
+    ("Usage stats map real TTFT and last use", TestUsageStatsMapRealTtftAndLastUse),
+    ("Continuous freshness changes confidence", TestContinuousFreshnessChangesConfidence),
+    ("Confidence penalizes latency score", TestConfidencePenalizesLatencyScore),
+    ("Confidence impact controls latency penalty", TestConfidenceImpactControlsLatencyPenalty),
+    ("Raw variance does not affect confidence", TestRawVarianceDoesNotAffectConfidence),
+    ("One fresh sample has insufficient confidence", TestOneFreshSampleHasInsufficientConfidence),
+    ("Stale last use is excluded", TestStaleLastUseIsExcluded),
+    ("Future last use is excluded", TestFutureLastUseIsExcluded),
+    ("Lowest available authorized group", TestLowestAvailableGroup),
+    ("Blacklisted group is excluded", TestBlacklistedGroupIsExcluded),
+    ("Blacklisted group is excluded from balanced evaluation", TestBalancedEvaluationExcludesBlacklistedGroup),
+    ("Price range is a hard routing gate", TestPriceRangeIsHardRoutingGate),
+    ("Confidence hard gate precedes price and speed", TestConfidenceHardGatePrecedesPriceAndSpeed),
+    ("User rate override", TestUserRateOverride),
+    ("Latest status controls eligibility", TestLatestStatusControlsEligibility),
+    ("Stale status rejection", TestStaleStatusRejection),
+    ("Balanced mode buys meaningful latency", TestBalancedModeBuysLatency),
+    ("Balanced mode rejects catastrophic cheap latency", TestBalancedModeRejectsCatastrophicCheapLatency),
+    ("Balanced mode buys meaningful speed gain", TestBalancedModeBuysSpeedForModerateGap),
+    ("Balanced mode holds a marginal speed gain", TestBalancedModeHoldsMarginalSpeedGain),
+    ("Balanced mode escapes extreme latency at double price", TestBalancedModeEscapesExtremeLatency),
+    ("Balanced mode rejects weak latency value", TestBalancedModeRejectsWeakLatencyValue),
+    ("Economy mode protects price", TestEconomyModeProtectsPrice),
+    ("Speed mode accepts larger price premium", TestSpeedModeAcceptsLargerPremium),
+    ("Missing latency ranks last", TestMissingLatencyRanksLast),
+    ("Zero multiplier window stays free", TestZeroMultiplierWindow),
+    ("Close faster score keeps current group", TestCloseFasterScoreKeepsCurrentGroup),
+    ("Close cheaper score keeps current group", TestCloseCheaperScoreKeepsCurrentGroup),
+    ("Meaningful score advantage still switches", TestMeaningfulScoreAdvantageStillSwitches),
+    ("Weighted speed winner switches immediately", TestWeightedSpeedWinnerSwitchesImmediately),
+    ("Unknown current latency uses measured route", TestUnknownCurrentLatencyUsesMeasuredRoute),
+    ("Price winner switches immediately", TestPriceWinnerSwitchesImmediately),
+    ("Plain HTTP is rejected", TestPlainHttpIsRejected),
+    ("AES settings roundtrip has no plaintext", TestAesSettingsRoundtrip),
+    ("Profile settings changes signal hot reload", TestProfileSettingsChangeSignal),
+    ("Unavailable credential storage fails before settings write", TestUnavailableCredentialStorageIsAtomic),
+    ("Legacy hard-gate settings are ignored", TestLegacyHardGateSettingsAreIgnored),
+    ("Group stickiness persists as policy override", TestGroupStickinessPersistsAsPolicyOverride),
+    ("Audit log writes valid JSON and rotates safely", TestAuditLogWritesValidJsonAndRotates),
+    ("Dry run never updates a key", TestDryRunNeverUpdatesKey),
+    ("Explicit bearer token wins over password login", TestExplicitBearerTokenWinsOverPasswordLogin),
+    ("Session-issued bearer token still auto-renews", TestSessionIssuedTokenStillAutoRenews),
+    ("Anthropic key is not routed by the openai platform", TestAnthropicKeyIsNotRoutedByOpenAiPlatform),
+    ("Default key selection stays within the platform", TestDefaultKeySelectionStaysWithinPlatform),
+    ("Empty key selection still reports candidates", TestEmptyKeySelectionStillReportsCandidates),
+    ("Route state is scoped per platform", TestRouteStateIsScopedPerPlatform),
+    ("Per-platform thresholds override flat settings", TestForPlatformAppliesPerPlatformThresholds),
+    ("CreatePolicy keeps the default status age", TestCreatePolicyKeepsDefaultStatusAge),
+    ("Automatic route honors explicit multi-key selection", TestAutomaticRouteHonorsExplicitMultiKeySelection),
+    ("Manual route updates selected keys and state", TestManualRouteUpdatesSelectedKeysAndState),
+    ("Manual route honors explicit multi-key selection", TestManualRouteHonorsExplicitMultiKeySelection),
+    ("Manual route rejects blacklisted group", TestManualRouteRejectsBlacklistedGroup),
+    ("Manual route rejects out-of-range group", TestManualRouteRejectsOutOfRangeGroup),
+    ("Manual route clears state after terminal authentication failure", TestManualRouteClearsStateAfterTerminalAuthenticationFailure),
+    ("Manual route preserves changes across authentication retry", TestManualRoutePreservesChangesAcrossAuthenticationRetry),
+    ("Encrypted settings roundtrip", TestEncryptedSettingsRoundtrip),
+    ("Usable access token is reused", TestUsableAccessTokenIsReused),
+    ("Expired access token refreshes first", TestExpiredAccessTokenRefreshesFirst),
+    ("Rejected refresh falls back to login", TestRejectedRefreshFallsBackToLogin),
+    ("Refresh API code falls back to login", TestRefreshApiCodeFallsBackToLogin),
+    ("Refresh network failure does not log in", TestRefreshNetworkFailureDoesNotLogIn),
+    ("Authentication API code is classified", TestAuthenticationApiCodeIsClassified),
+    ("Login endpoint maps session", TestLoginEndpointMapsSession),
+    ("Refresh endpoint maps rotated session", TestRefreshEndpointMapsRotatedSession),
+    ("Refresh keeps token when server omits rotation", TestRefreshKeepsTokenWhenServerOmitsRotation),
+    ("Authentication error hides server message", TestAuthenticationErrorHidesServerMessage),
+    ("Business error hides server message", TestBusinessErrorHidesServerMessage),
+    ("Interactive login requirement is rejected", TestInteractiveLoginRequirementIsRejected),
+    ("Authentication rejection shows status hint", TestAuthenticationRejectionShowsStatusHint),
+    ("Authentication validation error shows format hint", TestAuthenticationValidationErrorShowsFormatHint),
+    ("Cloudflare JS challenge is detected", TestCloudflareJsChallengeIsDetected),
+    ("Cloudflare interactive challenge is detected", TestCloudflareInteractiveChallengeIsDetected),
+    ("Cloudflare challenge solves and retries with cookies", TestCloudflareChallengeSolverRetriesWithCookies),
+    ("Cloudflare solver failure does not retry forever", TestCloudflareSolverFailureDoesNotRetryForever),
+    ("JSON 403 business error is not a Cloudflare challenge", TestJsonBusinessErrorIsNotCloudflareChallenge),
+    ("Empty key selection roundtrips", TestEmptyKeySelectionRoundtrips),
+    ("First key selection chooses first active key", TestFirstKeySelectionChoosesFirstActiveKey),
+    ("Initialized empty key selection stays empty", TestInitializedEmptyKeySelectionStaysEmpty)
+};
+
+var failures = 0;
+foreach (var test in tests)
+{
+    try
+    {
+        test.Body();
+        Console.WriteLine($"PASS {test.Name}");
+    }
+    catch (Exception exception)
+    {
+        failures++;
+        Console.Error.WriteLine($"FAIL {test.Name}: {exception.Message}");
+    }
+}
+
+if (Environment.GetEnvironmentVariable("RICKTOKEN_SMOKE_TEST") == "1")
+{
+    try
+    {
+        using var client = new RickTokenClient("https://ricktoken.top");
+        var pages = new[] { await client.GetGroupUsageStatsAsync(
+            "openai",
+            GroupUsageEstimator.DefaultSampleLimit) };
+        var providers = GroupUsageEstimator.Estimate(
+            pages,
+            DateTimeOffset.UtcNow,
+            TimeSpan.FromMinutes(15));
+        var trustedCount = providers.Count(provider => provider.Available);
+        Assert(providers.Count > 0, "Public usage stats endpoint returned no entries.");
+        Assert(trustedCount > 0, "Public usage stats produced no fresh, trusted groups.");
+        Console.WriteLine(
+            $"PASS Public API smoke test ({providers.Count} groups, {trustedCount} trusted)");
+    }
+    catch (Exception exception)
+    {
+        failures++;
+        Console.Error.WriteLine($"FAIL Public API smoke test: {exception.Message}");
+    }
+}
+
+return failures == 0 ? 0 : 1;
+
+static void TestBearerNormalization()
+{
+    Assert(CredentialParser.NormalizeBearerToken("Authorization: Bearer abc.def") == "abc.def", "Header was not normalized.");
+    Assert(CredentialParser.NormalizeBearerToken("Bearer token") == "token", "Bearer prefix was not removed.");
+}
+
+static void TestCookieTokenExtraction()
+{
+    var token = CredentialParser.TryExtractTokenFromCookie("theme=dark; auth_token=abc%2Edef; lang=zh");
+    Assert(token == "abc.def", "auth_token cookie was not decoded.");
+}
+
+static void TestNullProviderAvailabilityIsUnavailable()
+{
+    // GetGroupUsageStatsAsync 现在打两个请求：大厅拿延迟，/groups/available 拿倍率
+    // （大厅按设计不返回倍率）。所以桩要按路径分流，不能一个响应通吃。
+    var handler = new StubHttpMessageHandler(request =>
+        request.RequestUri!.AbsolutePath.Contains("/provider-hall/", StringComparison.Ordinal)
+            ? JsonResponse("""
+                {
+                  "code": 0,
+                  "message": "success",
+                  "data": {
+                    "items": [{
+                      "group_id": 51,
+                      "group_name": "A016-Free",
+                      "platform": "openai",
+                      "primary_ttft_ms": null,
+                      "last_checked_at": null,
+                      "timeline": []
+                    }]
+                  }
+                }
+                """)
+            : JsonResponse("""
+                {
+                  "code": 0,
+                  "message": "success",
+                  "data": [{
+                    "id": 51,
+                    "name": "A016-Free",
+                    "platform": "openai",
+                    "rate_multiplier": 0.005,
+                    "status": "active"
+                  }]
+                }
+                """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    var now = new DateTimeOffset(2026, 7, 25, 12, 34, 45, TimeSpan.Zero);
+    var usageStats = client.GetGroupUsageStatsAsync("openai").GetAwaiter().GetResult();
+    var providers = GroupUsageEstimator.Estimate([usageStats], now, TimeSpan.FromMinutes(15));
+
+    Assert(providers.Count == 1 && !providers[0].Available,
+        "A usage group without samples was not treated as unavailable.");
+}
+
+static void TestProviderHallTimelineMapsToUsageStats()
+{
+    var handler = new StubHttpMessageHandler(request =>
+        request.RequestUri!.AbsolutePath.Contains("/provider-hall/", StringComparison.Ordinal)
+            ? JsonResponse("""
+                {
+                  "code": 0,
+                  "message": "success",
+                  "data": {
+                    "items": [
+                      {
+                        "group_id": 51,
+                        "group_name": "S01-plus-01",
+                        "platform": "openai",
+                        "primary_ttft_ms": null,
+                        "last_checked_at": "2026-08-22T10:40:00Z",
+                        "timeline": [
+                          { "checked_at": "2026-08-22T10:00:00Z", "ttft_ms": 1000 },
+                          { "checked_at": "2026-08-22T10:20:00Z", "ttft_ms": 3000 },
+                          { "checked_at": "2026-08-22T10:40:00Z", "ttft_ms": null }
+                        ]
+                      },
+                      {
+                        "group_id": 52,
+                        "group_name": "S01-claude-01",
+                        "platform": "anthropic",
+                        "last_checked_at": "2026-08-22T10:40:00Z",
+                        "timeline": [
+                          { "checked_at": "2026-08-22T10:40:00Z", "ttft_ms": 500 }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """)
+            : JsonResponse("""
+                {
+                  "code": 0,
+                  "message": "success",
+                  "data": [
+                    { "id": 51, "name": "S01-plus-01", "platform": "openai",
+                      "rate_multiplier": 0.12, "status": "active" },
+                    { "id": 52, "name": "S01-claude-01", "platform": "anthropic",
+                      "rate_multiplier": 0.13, "status": "active" }
+                  ]
+                }
+                """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    var page = client.GetGroupUsageStatsAsync("openai").GetAwaiter().GetResult();
+
+    Assert(page.Items.Count == 1 && page.Items[0].GroupId == 51,
+        "Provider hall items were not filtered to the requested platform.");
+
+    var stat = page.Items[0];
+    Assert(stat.Code == "S01-plus-01", "group_name was not mapped to code.");
+    Assert(stat.RateMultiplier == 0.12,
+        "The rate multiplier was not joined in from /groups/available.");
+
+    // 10:40 那个点探测失败（没有 ttft_ms），既不该进平均，也不该抬高 LastSampleAt。
+    // 后者是关键：用 last_checked_at 的话，一个持续故障的分组会一直显得很新鲜，
+    // 顶着故障前的历史均值继续参与路由。
+    Assert(stat.AverageTtftMs == 2000, "Failed probes leaked into the TTFT average.");
+    Assert(stat.SampleCount == 2, "Failed probes were counted as samples.");
+    Assert(stat.LastSampleAt == new DateTimeOffset(2026, 8, 22, 10, 20, 0, TimeSpan.Zero),
+        "LastSampleAt did not fall back to the newest probe that actually measured TTFT.");
+}
+
+static void TestUsageStatsMapRealTtftAndLastUse()
+{
+    var lastUsed = new DateTimeOffset(2026, 7, 25, 12, 34, 45, TimeSpan.Zero);
+    var page = new GroupUsageStatsPage
+    {
+        SampleLimit = 100,
+        Items =
+        [
+            new GroupUsageStat
+            {
+                Code = "A004-Pro",
+                Platform = "openai",
+                RateMultiplier = 0.17,
+                AverageTtftMs = 3011.6,
+                SampleCount = 100,
+                LastSampleAt = lastUsed,
+                GroupId = 12
+            }
+        ]
+    };
+
+    var provider = GroupUsageEstimator.Estimate(
+        [page],
+        lastUsed,
+        TimeSpan.FromMinutes(15)).Single();
+
+    Assert(provider.GroupId == 12 && provider.FirstTokenLatencyMs == 3011.6,
+        "Real usage TTFT was not mapped to the route candidate.");
+    Assert(provider.CheckedAt == lastUsed && provider.UsageSampleCount == 100 && provider.Available,
+        "Last use or sample count was not mapped to candidate freshness.");
+    Assert(provider.LatencyConfidence is > 0.99 and <= 1,
+        "Fresh aggregate confidence did not reflect sample volume.");
+}
+
+static void TestStaleLastUseIsExcluded()
+{
+    var now = new DateTimeOffset(2026, 7, 25, 12, 30, 0, TimeSpan.Zero);
+    var page = new GroupUsageStatsPage
+    {
+        Items =
+        [
+            new GroupUsageStat
+            {
+                Code = "stale-group",
+                Platform = "openai",
+                RateMultiplier = 0.01,
+                AverageTtftMs = 500,
+                SampleCount = 100,
+                LastSampleAt = now.AddHours(-3),
+                GroupId = 2
+            }
+        ]
+    };
+    var providers = GroupUsageEstimator.Estimate(
+        [page],
+        now,
+        TimeSpan.FromMinutes(15));
+
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        [Group(2)],
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(providers.Single().LatencyConfidence == 0 &&
+           evaluation.Recommended is null &&
+           evaluation.EligibleCandidates.Count == 0,
+        "A group whose last real request was hours ago entered the candidate pool.");
+}
+
+static void TestContinuousFreshnessChangesConfidence()
+{
+    var now = new DateTimeOffset(2026, 7, 25, 12, 30, 0, TimeSpan.Zero);
+    var fresh = GroupUsageEstimator.Estimate(
+        [UsagePage(100, 1_000, 100, now)],
+        now,
+        TimeSpan.FromMinutes(15)).Single();
+    var halfOld = GroupUsageEstimator.Estimate(
+        [UsagePage(100, 1_000, 100, now.AddMinutes(-7.5))],
+        now,
+        TimeSpan.FromMinutes(15)).Single();
+
+    Assert(fresh.LatencyConfidence is { } freshConfidence &&
+           halfOld.LatencyConfidence is { } halfOldConfidence &&
+           freshConfidence > halfOldConfidence,
+        "Confidence did not decrease continuously as the last sample aged.");
+    Assert(halfOld.LatencyConfidence is > 0 &&
+           fresh.LatencyConfidence is { } currentFreshConfidence &&
+           halfOld.LatencyConfidence < currentFreshConfidence,
+        "Continuous freshness collapsed to a discrete window decision.");
+}
+
+static void TestConfidencePenalizesLatencyScore()
+{
+    var now = DateTimeOffset.UtcNow;
+    var highConfidence = RoutingEngine.Evaluate(
+        [
+            Provider(1, 0.02, true, 1, now, latency: 10_000, confidence: 1),
+            Provider(2, 0.021, true, 1, now, latency: 1_000, confidence: 1)
+        ],
+        [Group(1), Group(2)],
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+    var lowConfidence = RoutingEngine.Evaluate(
+        [
+            Provider(1, 0.02, true, 1, now, latency: 10_000, confidence: 1),
+            Provider(2, 0.021, true, 1, now, latency: 1_000, confidence: 0.95)
+        ],
+        [Group(1), Group(2)],
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    var highScore = RoutingEngine.CalculateWeightedScore(
+        highConfidence,
+        highConfidence.EligibleCandidates.Single(candidate => candidate.Group.Id == 2));
+    var lowScore = RoutingEngine.CalculateWeightedScore(
+        lowConfidence,
+        lowConfidence.EligibleCandidates.Single(candidate => candidate.Group.Id == 2));
+
+    Assert(highScore is { } high && high > 0 && lowScore is { } low && low < high,
+        "Low-confidence latency was not penalized in the weighted score.");
+}
+
+static void TestConfidenceImpactControlsLatencyPenalty()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, true, 1, now, latency: 10_000, confidence: 1),
+        Provider(2, 0.021, true, 1, now, latency: 1_000, confidence: 0.95)
+    };
+    var groups = new[] { Group(1), Group(2) };
+    var withoutPenalty = RoutingEngine.Evaluate(
+        providers,
+        groups,
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced) with { ConfidenceImpact = 0 },
+        now);
+    var withStrongPenalty = RoutingEngine.Evaluate(
+        providers,
+        groups,
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced) with { ConfidenceImpact = 2 },
+        now);
+
+    var scoreWithoutPenalty = RoutingEngine.CalculateWeightedScore(
+        withoutPenalty,
+        withoutPenalty.EligibleCandidates.Single(candidate => candidate.Group.Id == 2));
+    var scoreWithStrongPenalty = RoutingEngine.CalculateWeightedScore(
+        withStrongPenalty,
+        withStrongPenalty.EligibleCandidates.Single(candidate => candidate.Group.Id == 2));
+
+    Assert(scoreWithoutPenalty is { } unpenalized &&
+           scoreWithStrongPenalty is { } penalized &&
+           unpenalized > penalized,
+        "Changing confidence impact did not change the weighted latency score.");
+}
+
+static void TestRawVarianceDoesNotAffectConfidence()
+{
+    var now = DateTimeOffset.UtcNow;
+    GroupUsageStatsPage Page(long groupId, params double[] latencies) => new()
+    {
+        Items =
+        [
+            new GroupUsageStat
+            {
+                Code = $"group-{groupId}",
+                Platform = "openai",
+                RateMultiplier = 0.1,
+                SampleCount = latencies.Length,
+                LastSampleAt = now,
+                GroupId = groupId,
+                Samples = latencies.Select(latency => new GroupUsageSample
+                {
+                    Timestamp = now,
+                    FirstTokenLatencyMs = latency
+                }).ToList()
+            }
+        ]
+    };
+
+    var stable = GroupUsageEstimator.Estimate(
+        [Page(1, 1_000, 1_000, 1_000)], now, TimeSpan.FromMinutes(15)).Single();
+    var variable = GroupUsageEstimator.Estimate(
+        [Page(2, 100, 1_000, 1_900)], now, TimeSpan.FromMinutes(15)).Single();
+
+    Assert(stable.LatencyConfidence is { } stableConfidence &&
+           variable.LatencyConfidence is { } variableConfidence &&
+           Math.Abs(stableConfidence - variableConfidence) < 1e-12,
+        "Latency variance unexpectedly changed confidence.");
+}
+
+static void TestOneFreshSampleHasInsufficientConfidence()
+{
+    var now = new DateTimeOffset(2026, 7, 25, 12, 30, 0, TimeSpan.Zero);
+    var provider = GroupUsageEstimator.Estimate(
+        [UsagePage(1, 1_000, 1, now)],
+        now,
+        TimeSpan.FromMinutes(15)).Single();
+
+    Assert(provider.LatencyConfidence is > 0 and < GroupUsageEstimator.MinimumConfidence,
+        "A single sample did not receive low confidence.");
+    Assert(!provider.Available,
+        "A group backed by only one request entered the candidate pool.");
+}
+
+static void TestFutureLastUseIsExcluded()
+{
+    var now = new DateTimeOffset(2026, 7, 25, 12, 30, 0, TimeSpan.Zero);
+    var provider = GroupUsageEstimator.Estimate(
+        [UsagePage(100, 1_000, 100, now.AddMinutes(2))],
+        now,
+        TimeSpan.FromMinutes(15)).Single();
+
+    Assert(provider.LatencyConfidence == 0 && !provider.Available,
+        "An implausible future sample timestamp was treated as trustworthy.");
+}
+
+static GroupUsageStatsPage UsagePage(
+    int sampleLimit,
+    double averageTtftMs,
+    int sampleCount,
+    DateTimeOffset lastSampleAt) => new()
+{
+    SampleLimit = sampleLimit,
+    Items =
+    [
+        new GroupUsageStat
+        {
+            Code = "Group 2",
+            Platform = "openai",
+            RateMultiplier = 0.02,
+            AverageTtftMs = averageTtftMs,
+            SampleCount = sampleCount,
+            LastSampleAt = lastSampleAt,
+            GroupId = 2
+        }
+    ]
+};
+
+static void TestLowestAvailableGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, available: false, success: 1, now),
+        Provider(2, 0.04, available: true, success: 0.8, now),
+        Provider(3, 0.03, available: true, success: 0.9, now)
+    };
+    var groups = new[] { Group(2), Group(3) };
+
+    var result = RoutingEngine.SelectCheapest(providers, groups, new Dictionary<long, double>(), Criteria(), now);
+    Assert(result?.Group.Id == 3, "Did not select the cheapest available authorized group.");
+}
+
+static void TestBlacklistedGroupIsExcluded()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.01, available: true, success: 1, now),
+        Provider(2, 0.05, available: true, success: 1, now)
+    };
+
+    var result = RoutingEngine.SelectCheapest(
+        providers,
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Criteria() with { BlacklistedGroupIds = [1] },
+        now);
+
+    Assert(result?.Group.Id == 2, "A blacklisted group entered the candidate pool.");
+}
+
+static void TestBalancedEvaluationExcludesBlacklistedGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.01, available: true, success: 1, now),
+            Provider(2, 0.05, available: true, success: 1, now)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        new BalancedRoutingPolicy { BlacklistedGroupIds = [1] },
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2 &&
+           evaluation.EligibleCandidates.All(candidate => candidate.Group.Id != 1),
+        "A blacklisted group entered balanced evaluation.");
+}
+
+static void TestPriceRangeIsHardRoutingGate()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.04, true, 1, now, latency: 100),
+            Provider(2, 0.10, true, 1, now, latency: 2_000),
+            Provider(3, 0.01, true, 1, now, latency: 50)
+        },
+        new[] { Group(1), Group(2), Group(3) },
+        new Dictionary<long, double> { [3] = 0.151 },
+        new BalancedRoutingPolicy
+        {
+            MinimumPriceMultiplier = 0.05,
+            MaximumPriceMultiplier = 0.15
+        },
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2 &&
+           evaluation.EligibleCandidates.Count == 1 &&
+           evaluation.EligibleCandidates.Single().Group.Id == 2,
+        "A price outside the configured range entered routing evaluation.");
+}
+
+static void TestConfidenceHardGatePrecedesPriceAndSpeed()
+{
+    var now = DateTimeOffset.UtcNow;
+    // 从默认门槛推导，而不是写死 0.89 / 0.90——这条测的是「置信度硬门槛先于
+    // 价格和速度生效」，不是门槛具体等于多少。默认值按站点调整过。
+    const double gate = BalancedRoutingPolicy.DefaultMinimumConfidence;
+    var providers = new[]
+    {
+        Provider(1, 0.001, true, 1, now, latency: 100, confidence: gate - 0.01),
+        Provider(2, 0.02, true, 1, now, latency: 2_000, confidence: gate)
+    };
+    var groups = new[] { Group(1), Group(2) };
+
+    var cheapest = RoutingEngine.SelectCheapest(
+        providers,
+        groups,
+        new Dictionary<long, double>(),
+        Criteria(),
+        now);
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        groups,
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(cheapest?.Group.Id == 2,
+        "The cheapest selector admitted a low-confidence group.");
+    Assert(evaluation.Recommended?.Group.Id == 2 &&
+           evaluation.EligibleCandidates.All(candidate => candidate.Group.Id != 1),
+        "Price or speed scoring ran before the confidence hard gate.");
+}
+
+static void TestUserRateOverride()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, true, 1, now),
+        Provider(2, 0.04, true, 1, now)
+    };
+    var rates = new Dictionary<long, double> { [1] = 0.10, [2] = 0.01 };
+
+    var result = RoutingEngine.SelectCheapest(providers, new[] { Group(1), Group(2) }, rates, Criteria(), now);
+    Assert(result?.Group.Id == 2 && result.HasUserRateOverride, "User rate override was not used.");
+}
+
+static void TestLatestStatusControlsEligibility()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.01, available: true, success: 0, now, warning: true),
+        Provider(2, 0.005, available: false, success: 1, now),
+        Provider(3, 0.05, available: true, success: 1, now)
+    };
+
+    var result = RoutingEngine.SelectCheapest(
+        providers,
+        new[] { Group(1), Group(2), Group(3) },
+        new Dictionary<long, double>(),
+        Criteria(),
+        now);
+    Assert(result?.Group.Id == 1 && result.Provider.HasWarnings,
+        "A warning status was rejected or the six-hour success rate affected eligibility.");
+}
+
+static void TestStaleStatusRejection()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.01, true, 1, now - TimeSpan.FromMinutes(16)),
+        Provider(2, 0.05, true, 1, now)
+    };
+
+    var result = RoutingEngine.SelectCheapest(providers, new[] { Group(1), Group(2) }, new Dictionary<long, double>(), Criteria(), now);
+    Assert(result?.Group.Id == 2, "Stale provider status was not rejected.");
+}
+
+static void TestBalancedModeBuysLatency()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, true, 0.99, now, latency: 10_000),
+        Provider(2, 0.022, true, 0.99, now, latency: 1_000)
+    };
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2, "Balanced mode did not buy a large latency improvement.");
+}
+
+static void TestEconomyModeProtectsPrice()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, true, 0.99, now, latency: 2_000),
+        Provider(2, 0.03, true, 0.99, now, latency: 1_000)
+    };
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Economy),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 1, "Economy mode paid too much for the latency improvement.");
+}
+
+static void TestBalancedModeRejectsCatastrophicCheapLatency()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.03, true, 0.99, now, latency: 111_032),
+            Provider(2, 0.05, true, 0.99, now, latency: 6_025)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Balanced mode accepted a 94% latency regression for a 40% price reduction.");
+}
+
+static void TestBalancedModeBuysSpeedForModerateGap()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.03, true, 0.99, now, latency: 6_051),
+            Provider(2, 0.05, true, 0.99, now, latency: 1_891)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Balanced mode did not buy a meaningful latency improvement.");
+}
+
+static void TestBalancedModeHoldsMarginalSpeedGain()
+{
+    var now = DateTimeOffset.UtcNow;
+    var policy = Policy(RoutingMode.Balanced);
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.03, true, 0.99, now, latency: 1_000),
+            Provider(2, 0.0301, true, 0.99, now, latency: 980)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        policy,
+        now);
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        new RouteState { CurrentGroupId = 1 },
+        policy,
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(!result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 1,
+        "Balanced mode switched for a marginal weighted advantage.");
+}
+
+static void TestBalancedModeEscapesExtremeLatency()
+{
+    var now = DateTimeOffset.UtcNow;
+    var policy = Policy(RoutingMode.Balanced);
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.01, true, 0.99, now, latency: 120_000),
+            Provider(2, 0.02, true, 0.99, now, latency: 9_000)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        policy,
+        now);
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        new RouteState { CurrentGroupId = 1 },
+        policy,
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 2,
+        "Balanced mode kept an extreme-latency route despite an acceptable double-price route.");
+}
+
+static void TestBalancedModeRejectsWeakLatencyValue()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.02, true, 0.99, now, latency: 1_000),
+            Provider(2, 0.03, true, 0.99, now, latency: 900)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 1,
+        "Balanced mode paid a 50% premium for only a 10% latency improvement.");
+}
+
+static void TestSpeedModeAcceptsLargerPremium()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.02, true, 0.99, now, latency: 10_000),
+            Provider(2, 0.04, true, 0.99, now, latency: 2_000)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Speed),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Speed mode rejected a large latency gain despite its lower price penalty.");
+}
+
+static void TestMissingLatencyRanksLast()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0.02, true, 0.99, now, latency: null),
+        Provider(2, 0.02, true, 0.99, now, latency: 2_000)
+    };
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+
+    Assert(evaluation.Recommended?.Group.Id == 2, "A missing latency value outranked a measured latency.");
+}
+
+static void TestZeroMultiplierWindow()
+{
+    var now = DateTimeOffset.UtcNow;
+    var providers = new[]
+    {
+        Provider(1, 0, true, 0.99, now, latency: 8_000),
+        Provider(2, 0.001, true, 0.99, now, latency: 100)
+    };
+    var evaluation = RoutingEngine.Evaluate(
+        providers,
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Speed),
+        now);
+
+    Assert(evaluation.TradeoffCandidates.Count == 1, "A paid route competed with a zero-cost route.");
+    Assert(evaluation.Recommended?.Group.Id == 1, "Zero multiplier route was not retained.");
+}
+
+static void TestWeightedSpeedWinnerSwitchesImmediately()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = EvaluationForSwitch(now, currentRate: 0.02, targetRate: 0.021);
+    var policy = Policy(RoutingMode.Balanced);
+    var state = new RouteState { CurrentGroupId = 1 };
+
+    var result = RouteDecisionEngine.Decide(evaluation, state, policy, now, observedCurrentGroupId: 1);
+
+    Assert(result.Decision.ShouldSwitch &&
+        result.Decision.Reason == RouteDecisionReason.FasterForWeightedTradeoff,
+        "A clear weighted speed winner did not switch on the first evaluation.");
+}
+
+static void TestCloseFasterScoreKeepsCurrentGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.02, true, 0.99, now, latency: 1_000),
+            Provider(2, 0.02, true, 0.99, now, latency: 980)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Test setup did not produce a slightly better faster route.");
+
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        new RouteState { CurrentGroupId = 1 },
+        Policy(RoutingMode.Balanced),
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(!result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 1,
+        "A tiny weighted speed advantage replaced the current group.");
+    Assert(result.Decision.Reason == RouteDecisionReason.ScoreAdvantageTooSmall,
+        "A held close score did not report the stability reason.");
+}
+
+static void TestCloseCheaperScoreKeepsCurrentGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.0201, true, 0.99, now, latency: 999),
+            Provider(2, 0.02, true, 0.99, now, latency: 1_000)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Test setup did not produce a slightly better cheaper route.");
+
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        new RouteState { CurrentGroupId = 1 },
+        Policy(RoutingMode.Balanced),
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(!result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 1,
+        "A tiny weighted price advantage replaced the current group.");
+    Assert(result.Decision.Reason == RouteDecisionReason.ScoreAdvantageTooSmall,
+        "A held close price score did not report the stability reason.");
+}
+
+static void TestMeaningfulScoreAdvantageStillSwitches()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.02, true, 0.99, now, latency: 1_000),
+            Provider(2, 0.02, true, 0.99, now, latency: 400)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+    Assert(evaluation.Recommended?.Group.Id == 2,
+        "Test setup did not produce a meaningful faster route.");
+
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        new RouteState { CurrentGroupId = 1 },
+        Policy(RoutingMode.Balanced),
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 2,
+        "A score advantage above the stability threshold was blocked.");
+}
+
+static void TestUnknownCurrentLatencyUsesMeasuredRoute()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, 0.02, true, 0.99, now, latency: null),
+            Provider(2, 0.021, true, 0.99, now, latency: 1_000)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+    var state = new RouteState { CurrentGroupId = 1 };
+
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        state,
+        Policy(RoutingMode.Balanced),
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(result.Decision.ShouldSwitch && result.Decision.Target?.Group.Id == 2,
+        "A measured route did not replace a route with unknown latency.");
+    Assert(result.Decision.LatencyImprovementPercent is null, "Unknown latency produced a numeric improvement.");
+}
+
+static void TestPriceWinnerSwitchesImmediately()
+{
+    var now = DateTimeOffset.UtcNow;
+    var evaluation = EvaluationForSwitch(now, currentRate: 0.03, targetRate: 0.02);
+    var state = new RouteState { CurrentGroupId = 1 };
+
+    var result = RouteDecisionEngine.Decide(
+        evaluation,
+        state,
+        Policy(RoutingMode.Balanced),
+        now,
+        observedCurrentGroupId: 1);
+
+    Assert(result.Decision.ShouldSwitch && result.Decision.Reason == RouteDecisionReason.BetterPrice,
+        "A lower-price weighted winner did not switch immediately.");
+}
+
+static void TestPlainHttpIsRejected()
+{
+    var rejected = false;
+    try
+    {
+        using var unused = new RickTokenClient("http://example.test");
+    }
+    catch (ArgumentException)
+    {
+        rejected = true;
+    }
+
+    Assert(rejected, "Plain HTTP was accepted for a non-loopback host.");
+    using var loopback = new RickTokenClient("http://127.0.0.1:8080", allowInsecureLoopback: true);
+}
+
+static void TestAesSettingsRoundtrip()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    var key = Enumerable.Range(0, 32).Select(value => (byte)value).ToArray();
+    try
+    {
+        using var protector = new AesGcmCredentialProtector(key);
+        var store = new AppSettingsStore(directory, protector);
+        var credentials = new PersistentCredentials
+        {
+            Email = "user@example.test",
+            Password = "secret-password",
+            BearerToken = "secret-token"
+        };
+        store.Save(
+            new PersistentAppSettings
+            {
+                PersistCredentials = true,
+                ThemeMode = AppThemeMode.Dark
+            },
+            credentials);
+
+        var encrypted = File.ReadAllBytes(Path.Combine(directory, "credentials.dat"));
+        var encryptedText = Encoding.UTF8.GetString(encrypted);
+        Assert(!encryptedText.Contains(credentials.Password, StringComparison.Ordinal), "AES file contains password plaintext.");
+        Assert(!encryptedText.Contains(credentials.BearerToken, StringComparison.Ordinal), "AES file contains token plaintext.");
+        var loaded = store.Load();
+        Assert(loaded.Credentials?.Password == credentials.Password, "AES password did not roundtrip.");
+        Assert(loaded.Credentials?.BearerToken == credentials.BearerToken, "AES token did not roundtrip.");
+        Assert(loaded.Settings.ThemeMode == AppThemeMode.Dark, "Theme mode did not roundtrip.");
+    }
+    finally
+    {
+        Array.Clear(key);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestProfileSettingsChangeSignal()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(directory);
+        using var monitor = new ProfileFileChangeMonitor(directory);
+        var temporaryPath = Path.Combine(directory, "settings.json.tmp");
+        var settingsPath = Path.Combine(directory, "settings.json");
+        File.WriteAllText(temporaryPath, "{}");
+        File.Move(temporaryPath, settingsPath);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        monitor.WaitForChangeAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestDryRunNeverUpdatesKey()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(now);
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RunOnceAsync(dryRun: true).GetAwaiter().GetResult();
+    Assert(result.Decision.ShouldSwitch, "Dry run did not calculate a switch.");
+    Assert(api.UpdateCalls == 0, "Dry run called UpdateKeyGroupAsync.");
+}
+
+static void TestExplicitBearerTokenWinsOverPasswordLogin()
+{
+    var now = DateTimeOffset.UtcNow;
+
+    // 桩里的 LoginAsync 直接抛 NotSupportedException——一旦回退到密码登录，这条测试就炸。
+    var api = new StubRickTokenApiClient(now);
+    var factory = new RecordingRickTokenClientFactory(api);
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials
+        {
+            Email = "someone@example.com",
+            Password = "the-password-turnstile-would-block",
+            BearerToken = "pasted-from-localstorage"
+        },
+        new MemoryRouteStateStore(),
+        factory,
+        utcNow: () => now);
+
+    service.RunOnceAsync(dryRun: true).GetAwaiter().GetResult();
+
+    Assert(factory.BearerTokens.Contains("pasted-from-localstorage"),
+        "Explicit bearer token lost priority to email/password login.");
+}
+
+static void TestSessionIssuedTokenStillAutoRenews()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(now, supportsRefresh: true);
+    var factory = new RecordingRickTokenClientFactory(api);
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10]
+    };
+
+    // 会话回写的 Token 一定带 RefreshToken。它不能被误判成「用户手填」，
+    // 否则自动续期会被上面那条捷径整个吞掉。
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials
+        {
+            BearerToken = "expired-access-token",
+            RefreshToken = "refresh-token",
+            AccessTokenExpiresAt = now.AddMinutes(-1)
+        },
+        new MemoryRouteStateStore(),
+        factory,
+        utcNow: () => now);
+
+    service.RunOnceAsync(dryRun: true).GetAwaiter().GetResult();
+
+    Assert(factory.BearerTokens.Contains("refreshed-token"),
+        "Session-issued token stopped refreshing after the explicit-token shortcut.");
+    Assert(!factory.BearerTokens.Contains("expired-access-token"),
+        "Expired session token was reused instead of being refreshed.");
+}
+
+static GroupInfo PlatformGroup(long id, string platform) => new()
+{
+    Id = id,
+    Name = $"Group {id}",
+    Platform = platform,
+    Status = "active"
+};
+
+static void TestAnthropicKeyIsNotRoutedByOpenAiPlatform()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Name = "OpenAI Key", Status = "active", GroupId = 1 },
+            new ApiKeyInfo { Id = 11, Name = "Anthropic Key", Status = "active", GroupId = 3 }
+        ],
+        groups: [PlatformGroup(1, "openai"), PlatformGroup(2, "openai"), PlatformGroup(3, "anthropic")]);
+    var settings = new PersistentAppSettings
+    {
+        Platform = "openai",
+        KeySelectionInitialized = true,
+        // 两个都勾上，模拟用户在界面上全选。
+        SelectedKeyIds = [10, 11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RunOnceAsync().GetAwaiter().GetResult();
+
+    Assert(result.SelectedKeyIds.Contains(10), "openai Key 没有参与 openai 路由。");
+    Assert(!result.SelectedKeyIds.Contains(11),
+        "anthropic Key 被 openai 路由选中了。sub2api 换分组时不校验平台，" +
+        "这会把它真的搬进 openai 分组且不报错。");
+    Assert(result.KeyResults.All(entry => entry.KeyId != 11), "anthropic Key 出现在路由结果里。");
+    Assert(api.UpdateCalls == 1, "更新次数不是 1，anthropic Key 可能被一起搬走了。");
+}
+
+static void TestDefaultKeySelectionStaysWithinPlatform()
+{
+    var now = DateTimeOffset.UtcNow;
+    // 未初始化时会自动挑「第一个 active Key」。anthropic 那个排在前面，
+    // 按 openai 路由必须跳过它。
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 11, Name = "Anthropic Key", Status = "active", GroupId = 3 },
+            new ApiKeyInfo { Id = 10, Name = "OpenAI Key", Status = "active", GroupId = 1 }
+        ],
+        groups: [PlatformGroup(1, "openai"), PlatformGroup(2, "openai"), PlatformGroup(3, "anthropic")]);
+    using var service = new RoutingService(
+        new PersistentAppSettings { Platform = "openai", KeySelectionInitialized = false },
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RunOnceAsync(dryRun: true).GetAwaiter().GetResult();
+
+    Assert(result.SelectedKeyIds.SequenceEqual([10L]),
+        "缺省 Key 选择越过了平台边界。");
+}
+
+static void TestEmptyKeySelectionStillReportsCandidates()
+{
+    var now = DateTimeOffset.UtcNow;
+    // 只有 anthropic Key 的用户：openai 标签不该报错，仍要能看到候选。
+    var api = new StubRickTokenApiClient(
+        now,
+        keys: [new ApiKeyInfo { Id = 11, Name = "Anthropic Key", Status = "active", GroupId = 3 }],
+        groups: [PlatformGroup(2, "openai"), PlatformGroup(3, "anthropic")]);
+    var settings = new PersistentAppSettings
+    {
+        Platform = "openai",
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RunOnceAsync(dryRun: true, allowEmptyKeySelection: true).GetAwaiter().GetResult();
+
+    Assert(result.SelectedKeyIds.Count == 0, "不该选中任何 Key。");
+    Assert(result.Providers.Count > 0, "候选列表被一并丢掉了，标签页会是空的。");
+    Assert(api.UpdateCalls == 0, "没有 Key 可路由却调用了更新接口。");
+
+    var threw = false;
+    try
+    {
+        service.RunOnceAsync(dryRun: true).GetAwaiter().GetResult();
+    }
+    catch (InvalidOperationException)
+    {
+        threw = true;
+    }
+
+    Assert(threw, "默认仍应抛异常，CLI 和 Desktop 的行为不能被改掉。");
+}
+
+static void TestRouteStateIsScopedPerPlatform()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        var openai = new JsonRouteStateStore(directory, "openai");
+        var anthropic = new JsonRouteStateStore(directory, "anthropic");
+        openai.Save(new RouteState { CurrentGroupId = 2 });
+        anthropic.Save(new RouteState { CurrentGroupId = 7 });
+
+        Assert(openai.Load().CurrentGroupId == 2, "openai 的路由状态被覆盖了。");
+        Assert(anthropic.Load().CurrentGroupId == 7, "anthropic 的路由状态被覆盖了。");
+        Assert(new JsonRouteStateStore(directory).Load().CurrentGroupId is null,
+            "不带 scope 的存储读到了平台状态，CLI 的文件名约定被改动了。");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestForPlatformAppliesPerPlatformThresholds()
+{
+    var settings = new PersistentAppSettings
+    {
+        MaximumPriceMultiplier = 1.5,
+        MinimumConfidence = 0.4,
+        PlatformSettings = new Dictionary<string, PlatformRoutingSettings>
+        {
+            ["openai"] = new()
+            {
+                RoutingMode = RoutingMode.Economy,
+                MaximumPriceMultiplier = 0.2,
+                MinimumConfidence = 0.5
+            }
+        }
+    };
+
+    var openai = settings.ForPlatform("openai");
+    Assert(openai.Platform == "openai", "ForPlatform 没有切换平台。");
+    Assert(openai.MaximumPriceMultiplier == 0.2, "专属倍率上限没有生效。");
+    Assert(openai.MinimumConfidence == 0.5, "专属置信度门槛没有生效。");
+    Assert(openai.RoutingMode == RoutingMode.Economy, "专属路由偏好没有生效。");
+    Assert(openai.CreatePolicy().Platform == "openai", "策略里的平台不对。");
+
+    // 没有专属配置的平台沿用扁平字段。
+    var anthropic = settings.ForPlatform("anthropic");
+    Assert(anthropic.Platform == "anthropic", "ForPlatform 没有切换平台。");
+    Assert(anthropic.MaximumPriceMultiplier == 1.5, "缺省平台没有沿用扁平字段。");
+    Assert(anthropic.MinimumConfidence == 0.4, "缺省平台没有沿用扁平字段。");
+}
+
+static void TestCreatePolicyKeepsDefaultStatusAge()
+{
+    // CreatePolicy 曾把 MaximumStatusAge 硬编码成 15 分钟，盖掉 BalancedRoutingPolicy
+    // 的默认值。按 1200 秒探测间隔，那会让分组大部分时间够不到置信度门槛。
+    Assert(new PersistentAppSettings().CreatePolicy().MaximumStatusAge ==
+        new BalancedRoutingPolicy().MaximumStatusAge,
+        "CreatePolicy 又把 MaximumStatusAge 的默认值覆盖掉了。");
+}
+
+static void TestAutomaticRouteHonorsExplicitMultiKeySelection()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Name = "First", Status = "active", GroupId = 1 },
+            new ApiKeyInfo { Id = 11, Name = "Second", Status = "active", GroupId = 1 }
+        ]);
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RunOnceAsync(
+        selectedKeyIds: new long[] { 10, 11 }).GetAwaiter().GetResult();
+
+    Assert(api.UpdateCalls == 2, "Automatic route did not update every explicitly selected Key.");
+    Assert(result.SelectedKeyIds.Order().SequenceEqual(new long[] { 10, 11 }),
+        "Automatic route did not return every explicitly selected Key.");
+    Assert(result.Keys.Where(key => key.Id is 10 or 11).All(key => key.GroupId == 2),
+        "Automatic route did not return the updated group for every explicitly selected Key.");
+}
+
+static void TestManualRouteUpdatesSelectedKeysAndState()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(now);
+    var stateStore = new MemoryRouteStateStore();
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        stateStore,
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RouteManuallyAsync(2).GetAwaiter().GetResult();
+
+    Assert(api.UpdateCalls == 1, "Manual route did not update the selected Key.");
+    Assert(result.ChangedKeyCount == 1 && result.FailedKeyCount == 0,
+        "Manual route returned incorrect Key result counts.");
+    Assert(result.Keys.Single(key => key.Id == 10).GroupId == 2,
+        "Manual route did not return the updated Key group.");
+    Assert(stateStore.Current.CurrentGroupId == 2,
+        "Manual route did not persist the selected group as current.");
+}
+
+static void TestManualRouteHonorsExplicitMultiKeySelection()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Name = "First", Status = "active", GroupId = 1 },
+            new ApiKeyInfo { Id = 11, Name = "Second", Status = "active", GroupId = 1 }
+        ]);
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        new MemoryRouteStateStore(),
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RouteManuallyAsync(
+        2,
+        selectedKeyIds: new long[] { 10, 11 }).GetAwaiter().GetResult();
+
+    Assert(api.UpdateCalls == 2, "Manual route did not update every explicitly selected Key.");
+    Assert(result.SelectedKeyIds.Order().SequenceEqual(new long[] { 10, 11 }),
+        "Manual route did not return every explicitly selected Key.");
+    Assert(result.Keys.Where(key => key.Id is 10 or 11).All(key => key.GroupId == 2),
+        "Manual route did not return the updated group for every explicitly selected Key.");
+}
+
+static void TestManualRouteRejectsBlacklistedGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(now);
+    var stateStore = new MemoryRouteStateStore(new RouteState { CurrentGroupId = 1 });
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10],
+        BlacklistedGroupIds = [2]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        stateStore,
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var rejected = false;
+    try
+    {
+        service.RouteManuallyAsync(2).GetAwaiter().GetResult();
+    }
+    catch (InvalidOperationException exception) when (exception.Message == "所选分组已加入黑名单。")
+    {
+        rejected = true;
+    }
+
+    Assert(rejected, "Manual route accepted a blacklisted group.");
+    Assert(api.UpdateCalls == 0, "Manual route updated a Key for a blacklisted group.");
+    Assert(stateStore.Current.CurrentGroupId == 1,
+        "Manual route changed the persisted state for a blacklisted group.");
+}
+
+static void TestManualRouteRejectsOutOfRangeGroup()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(now);
+    var stateStore = new MemoryRouteStateStore(new RouteState { CurrentGroupId = 1 });
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10],
+        MaximumPriceMultiplier = 0.01
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        stateStore,
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var rejected = false;
+    try
+    {
+        service.RouteManuallyAsync(2).GetAwaiter().GetResult();
+    }
+    catch (InvalidOperationException exception) when (exception.Message.StartsWith("所选分组不在允许价格范围", StringComparison.Ordinal))
+    {
+        rejected = true;
+    }
+
+    Assert(rejected, "Manual route accepted an out-of-range group.");
+    Assert(api.UpdateCalls == 0, "Manual route updated a Key for an out-of-range group.");
+    Assert(stateStore.Current.CurrentGroupId == 1,
+        "Manual route changed the persisted state for an out-of-range group.");
+}
+
+static void TestManualRouteClearsStateAfterTerminalAuthenticationFailure()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Name = "First", Status = "active", GroupId = 1 },
+            new ApiKeyInfo { Id = 11, Name = "Second", Status = "active", GroupId = 1 }
+        ],
+        updateFailure: (call, _, _) => call == 2
+            ? new RickTokenApiException("token expired", HttpStatusCode.Unauthorized)
+            : null);
+    var stateStore = new MemoryRouteStateStore(new RouteState { CurrentGroupId = 1 });
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10, 11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials { BearerToken = "test-token" },
+        stateStore,
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var rejected = false;
+    try
+    {
+        service.RouteManuallyAsync(2).GetAwaiter().GetResult();
+    }
+    catch (RickTokenApiException exception) when (exception.IsAuthenticationFailure)
+    {
+        rejected = true;
+    }
+
+    Assert(rejected, "Terminal authentication failure was not propagated.");
+    Assert(api.UpdateCalls == 2, "Manual route did not attempt the expected Key updates.");
+    Assert(stateStore.Current.CurrentGroupId is null,
+        "Partial manual route kept a stale current group after authentication failure.");
+}
+
+static void TestManualRoutePreservesChangesAcrossAuthenticationRetry()
+{
+    var now = DateTimeOffset.UtcNow;
+    var api = new StubRickTokenApiClient(
+        now,
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Name = "First", Status = "active", GroupId = 1 },
+            new ApiKeyInfo { Id = 11, Name = "Second", Status = "active", GroupId = 1 }
+        ],
+        updateFailure: (call, _, _) => call == 2
+            ? new RickTokenApiException("token expired", HttpStatusCode.Unauthorized)
+            : null,
+        supportsRefresh: true);
+    var stateStore = new MemoryRouteStateStore(new RouteState { CurrentGroupId = 1 });
+    var settings = new PersistentAppSettings
+    {
+        KeySelectionInitialized = true,
+        SelectedKeyIds = [10, 11]
+    };
+    using var service = new RoutingService(
+        settings,
+        new PersistentCredentials
+        {
+            BearerToken = "test-token",
+            RefreshToken = "refresh-token",
+            AccessTokenExpiresAt = now.AddHours(1)
+        },
+        stateStore,
+        new StubRickTokenClientFactory(api),
+        utcNow: () => now);
+
+    var result = service.RouteManuallyAsync(2).GetAwaiter().GetResult();
+
+    Assert(api.UpdateCalls == 3, "Manual route did not retry only the failed Key.");
+    Assert(result.ChangedKeyCount == 2 && result.FailedKeyCount == 0,
+        "Manual route lost changes completed before authentication retry.");
+    Assert(stateStore.Current.CurrentGroupId == 2,
+        "Manual route did not persist the target group after authentication retry.");
+}
+
+static void TestUnavailableCredentialStorageIsAtomic()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new AppSettingsStore(
+            directory,
+            new UnavailableCredentialProtector("unit test unavailable protector"));
+        var rejected = false;
+        try
+        {
+            store.Save(
+                new PersistentAppSettings { PersistCredentials = true },
+                new PersistentCredentials { BearerToken = "must-not-be-written" });
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+
+        Assert(rejected, "Unavailable credential persistence was accepted.");
+        Assert(!File.Exists(Path.Combine(directory, "settings.json")),
+            "Settings enabled persistence before credential protection was validated.");
+        Assert(!File.Exists(Path.Combine(directory, "credentials.dat")),
+            "Credentials were written without an available protector.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestLegacyHardGateSettingsAreIgnored()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "settings.json"),
+            """
+            {
+              "requiredConfirmations": 2,
+              "minimumDwellSeconds": 300
+            }
+            """);
+        var store = new AppSettingsStore(
+            directory,
+            new UnavailableCredentialProtector("unit test unavailable protector"));
+
+        var settings = store.Load().Settings;
+        var policy = settings.CreatePolicy();
+        Assert(Math.Abs(policy.PriceWeight - 0.50) < 0.0001,
+            "Legacy settings changed the balanced price weight.");
+        Assert(Math.Abs(policy.LatencyWeight - 0.50) < 0.0001,
+            "Legacy settings changed the balanced latency weight.");
+        Assert(Math.Abs(policy.MinimumScoreAdvantageToSwitch - 0.10) < 0.0001,
+            "Legacy settings changed the score hysteresis threshold.");
+
+        var economy = policy with { Mode = RoutingMode.Economy };
+        Assert(Math.Abs(economy.PriceWeight - 0.90) < 0.0001 &&
+               Math.Abs(economy.LatencyWeight - 0.10) < 0.0001,
+            "Economy mode weights are not 90/10.");
+
+        var speed = policy with { Mode = RoutingMode.Speed };
+        Assert(Math.Abs(speed.PriceWeight - 0.10) < 0.0001 &&
+               Math.Abs(speed.LatencyWeight - 0.90) < 0.0001,
+            "Speed mode weights are not 10/90.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestGroupStickinessPersistsAsPolicyOverride()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new AppSettingsStore(
+            directory,
+            new UnavailableCredentialProtector("unit test unavailable protector"));
+        store.Save(new PersistentAppSettings { GroupStickiness = 0.42 }, null);
+
+        var policy = store.Load().Settings.CreatePolicy();
+        Assert(Math.Abs(policy.MinimumScoreAdvantageToSwitch - 0.42) < 0.0001,
+            "Persisted group stickiness did not reach the routing policy.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestAuditLogWritesValidJsonAndRotates()
+{
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                directory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+
+        var path = Path.Combine(directory, "router.jsonl");
+        var writer = new AuditLogWriter(path, maximumMegabytes: 1, retainedFiles: 2);
+        var payload = new string('x', 600_000);
+        writer.Write(new { schemaVersion = 2, eventType = "test", payload });
+        writer.Write(new { schemaVersion = 2, eventType = "test", payload });
+
+        Assert(File.Exists(path), "Audit log was not created.");
+        Assert(File.Exists(path + ".1"), "Audit log did not rotate at the configured size.");
+        using (JsonDocument.Parse(File.ReadAllText(path)))
+        {
+        }
+        using (JsonDocument.Parse(File.ReadAllText(path + ".1")))
+        {
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var directoryMode = File.GetUnixFileMode(directory);
+            Assert(directoryMode.HasFlag(UnixFileMode.GroupRead),
+                "Audit writer changed permissions on an existing directory.");
+            Assert(File.GetUnixFileMode(path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
+                "Audit log permissions are not 0600.");
+        }
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static RouteEvaluation EvaluationForSwitch(DateTimeOffset now, double currentRate, double targetRate)
+{
+    return RoutingEngine.Evaluate(
+        new[]
+        {
+            Provider(1, currentRate, true, 0.99, now, latency: 10_000),
+            Provider(2, targetRate, true, 0.99, now, latency: 1_000)
+        },
+        new[] { Group(1), Group(2) },
+        new Dictionary<long, double>(),
+        Policy(RoutingMode.Balanced),
+        now);
+}
+
+static BalancedRoutingPolicy Policy(RoutingMode mode) => new()
+{
+    Mode = mode
+};
+
+static void TestEncryptedSettingsRoundtrip()
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return;
+    }
+
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    const string secretToken = "unit-test-secret-token";
+    try
+    {
+        var store = new AppSettingsStore(directory);
+        var settings = new PersistentAppSettings
+        {
+            PersistCredentials = true,
+            BaseUrl = "https://example.test",
+            Platform = "openai",
+            PollingIntervalSeconds = 120,
+            SmoothRendering = true,
+            KeySelectionInitialized = true,
+            SelectedKeyIds = [42, 84]
+        };
+        var expiresAt = new DateTimeOffset(2026, 7, 20, 12, 0, 0, TimeSpan.Zero);
+        var credentials = new PersistentCredentials
+        {
+            Email = "distribution-test@example.test",
+            Password = "unit-test-password",
+            BearerToken = secretToken,
+            RefreshToken = "unit-test-refresh-token",
+            AccessTokenExpiresAt = expiresAt,
+            Cookie = "session=secret-cookie",
+            UserAgent = "test-user-agent"
+        };
+
+        store.Save(settings, credentials);
+        var encrypted = File.ReadAllBytes(Path.Combine(directory, "credentials.dat"));
+        var encryptedText = Encoding.UTF8.GetString(encrypted);
+        Assert(!encryptedText.Contains(secretToken, StringComparison.Ordinal), "Credential file contains plaintext access token.");
+        Assert(!encryptedText.Contains(credentials.RefreshToken, StringComparison.Ordinal), "Credential file contains plaintext refresh token.");
+        Assert(!encryptedText.Contains(credentials.Password, StringComparison.Ordinal), "Credential file contains plaintext password.");
+        Assert(!encryptedText.Contains(credentials.Email, StringComparison.Ordinal), "Credential file contains plaintext email.");
+        Assert(!encryptedText.Contains(credentials.Cookie, StringComparison.Ordinal), "Credential file contains plaintext Cookie.");
+        Assert(!encryptedText.Contains(credentials.UserAgent, StringComparison.Ordinal), "Credential file contains plaintext User-Agent.");
+        var settingsText = File.ReadAllText(Path.Combine(directory, "settings.json"));
+        Assert(!settingsText.Contains(credentials.Email, StringComparison.Ordinal), "Plain settings contain the login email.");
+        Assert(!settingsText.Contains(credentials.Password, StringComparison.Ordinal), "Plain settings contain the password.");
+        Assert(!settingsText.Contains(secretToken, StringComparison.Ordinal), "Plain settings contain the access token.");
+        Assert(!settingsText.Contains(credentials.RefreshToken, StringComparison.Ordinal), "Plain settings contain the refresh token.");
+
+        var loaded = store.Load();
+        Assert(loaded.Settings.PersistCredentials, "Persistence flag was not restored.");
+        Assert(loaded.Settings.PollingIntervalSeconds == 120, "Polling interval was not restored.");
+        Assert(loaded.Settings.KeySelectionInitialized, "Key selection initialized state was not restored.");
+        Assert(loaded.Settings.SelectedKeyIds.SequenceEqual(new long[] { 42, 84 }), "Selected Key IDs were not restored.");
+        Assert(loaded.Credentials?.Email == credentials.Email, "Encrypted email did not roundtrip.");
+        Assert(loaded.Credentials?.Password == credentials.Password, "Encrypted password did not roundtrip.");
+        Assert(loaded.Credentials?.BearerToken == secretToken, "Encrypted token did not roundtrip.");
+        Assert(loaded.Credentials?.RefreshToken == credentials.RefreshToken, "Encrypted refresh token did not roundtrip.");
+        Assert(loaded.Credentials?.AccessTokenExpiresAt == expiresAt, "Access token expiration did not roundtrip.");
+        Assert(loaded.Credentials?.Cookie == credentials.Cookie, "Encrypted cookie did not roundtrip.");
+
+        store.Save(new PersistentAppSettings { PersistCredentials = false }, null);
+        Assert(!File.Exists(Path.Combine(directory, "credentials.dat")), "Credential file was not removed after disabling persistence.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestUsableAccessTokenIsReused()
+{
+    var now = new DateTimeOffset(2026, 7, 20, 8, 0, 0, TimeSpan.Zero);
+    var refreshCalls = 0;
+    var loginCalls = 0;
+    var persistCalls = 0;
+    var existing = new AuthSession("access-current", "refresh-current", now.AddMinutes(10));
+    var coordinator = new SessionCoordinator(
+        (refreshToken, cancellationToken) =>
+        {
+            refreshCalls++;
+            return Task.FromResult(new AuthSession("access-refreshed", "refresh-refreshed", now.AddHours(1)));
+        },
+        (credentials, cancellationToken) =>
+        {
+            loginCalls++;
+            return Task.FromResult(new AuthSession("access-login", "refresh-login", now.AddHours(1)));
+        },
+        (session, cancellationToken) =>
+        {
+            persistCalls++;
+            return Task.CompletedTask;
+        },
+        () => now);
+
+    var result = coordinator.GetSessionAsync(
+        existing,
+        new LoginCredentials("user@example.test", "password"),
+        CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(ReferenceEquals(result, existing), "Coordinator did not reuse the current session instance.");
+    Assert(refreshCalls == 0, "Refresh was called for a usable access token.");
+    Assert(loginCalls == 0, "Login was called for a usable access token.");
+    Assert(persistCalls == 0, "Unchanged session was persisted unnecessarily.");
+}
+
+static void TestExpiredAccessTokenRefreshesFirst()
+{
+    var now = new DateTimeOffset(2026, 7, 20, 8, 0, 0, TimeSpan.Zero);
+    var refreshCalls = 0;
+    var loginCalls = 0;
+    AuthSession? persisted = null;
+    var refreshed = new AuthSession("access-refreshed", "refresh-rotated", now.AddHours(1));
+    var coordinator = new SessionCoordinator(
+        (refreshToken, cancellationToken) =>
+        {
+            refreshCalls++;
+            Assert(refreshToken == "refresh-current", "Coordinator passed the wrong refresh token.");
+            return Task.FromResult(refreshed);
+        },
+        (credentials, cancellationToken) =>
+        {
+            loginCalls++;
+            return Task.FromResult(new AuthSession("access-login", "refresh-login", now.AddHours(1)));
+        },
+        (session, cancellationToken) =>
+        {
+            persisted = session;
+            return Task.CompletedTask;
+        },
+        () => now);
+
+    var result = coordinator.GetSessionAsync(
+        new AuthSession("access-expired", "refresh-current", now.AddSeconds(-1)),
+        new LoginCredentials("user@example.test", "password"),
+        CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(ReferenceEquals(result, refreshed), "Coordinator did not return the refreshed session.");
+    Assert(refreshCalls == 1, "Refresh was not called exactly once.");
+    Assert(loginCalls == 0, "Login was called after a successful refresh.");
+    Assert(ReferenceEquals(persisted, refreshed), "Rotated refresh token was not persisted.");
+}
+
+static void TestRejectedRefreshFallsBackToLogin()
+{
+    var now = new DateTimeOffset(2026, 7, 20, 8, 0, 0, TimeSpan.Zero);
+    var refreshCalls = 0;
+    var loginCalls = 0;
+    var persistCalls = 0;
+    var loggedIn = new AuthSession("access-login", "refresh-login", now.AddHours(1));
+    var coordinator = new SessionCoordinator(
+        (refreshToken, cancellationToken) =>
+        {
+            refreshCalls++;
+            throw new RickTokenApiException("Refresh rejected.", HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+        },
+        (credentials, cancellationToken) =>
+        {
+            loginCalls++;
+            Assert(credentials.Email == "user@example.test", "Coordinator passed the wrong email.");
+            Assert(credentials.Password == "password", "Coordinator passed the wrong password.");
+            return Task.FromResult(loggedIn);
+        },
+        (session, cancellationToken) =>
+        {
+            persistCalls++;
+            Assert(ReferenceEquals(session, loggedIn), "Coordinator persisted the rejected session.");
+            return Task.CompletedTask;
+        },
+        () => now);
+
+    var result = coordinator.GetSessionAsync(
+        new AuthSession("access-expired", "refresh-rejected", now.AddMinutes(-5)),
+        new LoginCredentials("user@example.test", "password"),
+        CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(ReferenceEquals(result, loggedIn), "Coordinator did not return the login session.");
+    Assert(refreshCalls == 1, "Rejected refresh was not attempted exactly once.");
+    Assert(loginCalls == 1, "Login fallback was not attempted exactly once.");
+    Assert(persistCalls == 1, "Login session was not persisted exactly once.");
+}
+
+static void TestRefreshApiCodeFallsBackToLogin()
+{
+    var handler = new StubHttpMessageHandler(request => JsonResponse("""
+        {"code":"invalid_grant","message":"refresh rejected","data":null}
+        """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+    var loginCalls = 0;
+    var coordinator = new SessionCoordinator(
+        client.RefreshSessionAsync,
+        (credentials, cancellationToken) =>
+        {
+            loginCalls++;
+            return Task.FromResult(new AuthSession("access-login", "refresh-login", DateTimeOffset.UtcNow.AddHours(1)));
+        },
+        (session, cancellationToken) => Task.CompletedTask);
+
+    var session = coordinator.GetSessionAsync(
+        new AuthSession("access-expired", "refresh-rejected", DateTimeOffset.MinValue),
+        new LoginCredentials("user@example.test", "password"),
+        CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(loginCalls == 1, "HTTP 200 invalid_grant did not trigger login fallback.");
+    Assert(session.AccessToken == "access-login", "Login fallback session was not returned.");
+}
+
+static void TestAuthenticationApiCodeIsClassified()
+{
+    var exception = new RickTokenApiException("Synthetic auth failure.", HttpStatusCode.OK, "401");
+    Assert(exception.IsAuthenticationFailure, "API code 401 was not classified as an authentication failure.");
+}
+
+static void TestRefreshNetworkFailureDoesNotLogIn()
+{
+    var loginCalls = 0;
+    var coordinator = new SessionCoordinator(
+        (refreshToken, cancellationToken) => throw new HttpRequestException("Synthetic network failure."),
+        (credentials, cancellationToken) =>
+        {
+            loginCalls++;
+            return Task.FromResult(new AuthSession("access-login", "refresh-login", DateTimeOffset.UtcNow.AddHours(1)));
+        },
+        (session, cancellationToken) => Task.CompletedTask);
+
+    try
+    {
+        coordinator.GetSessionAsync(
+            new AuthSession("access-expired", "refresh-current", DateTimeOffset.MinValue),
+            new LoginCredentials("user@example.test", "password"),
+            CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Network failure was swallowed.");
+    }
+    catch (HttpRequestException)
+    {
+        Assert(loginCalls == 0, "Network failure incorrectly triggered password login.");
+    }
+}
+
+static void TestLoginEndpointMapsSession()
+{
+    var now = new DateTimeOffset(2026, 7, 20, 9, 0, 0, TimeSpan.Zero);
+    var handler = new StubHttpMessageHandler(request =>
+    {
+        Assert(request.Method == HttpMethod.Post, "Login did not use POST.");
+        Assert(request.RequestUri?.AbsolutePath == "/api/v1/auth/login", "Login used the wrong endpoint.");
+        var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        Assert(body.Contains("user@example.test", StringComparison.Ordinal), "Login request omitted the email.");
+        Assert(body.Contains("synthetic-password", StringComparison.Ordinal), "Login request omitted the password.");
+        return JsonResponse("""
+            {"code":0,"message":"ok","data":{"access_token":"access-login","refresh_token":"refresh-login","expires_in":3600,"token_type":"Bearer","user":{"email":"user@example.test"}}}
+            """);
+    });
+    using var client = new RickTokenClient(
+        "https://example.test",
+        messageHandler: handler,
+        utcNow: () => now);
+
+    var session = client.LoginAsync(
+        new LoginCredentials("user@example.test", "synthetic-password"),
+        CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(session.AccessToken == "access-login", "Login access token was not mapped.");
+    Assert(session.RefreshToken == "refresh-login", "Login refresh token was not mapped.");
+    Assert(session.ExpiresAt == now.AddSeconds(3600), "Login expiration was not converted to an absolute time.");
+}
+
+static void TestRefreshEndpointMapsRotatedSession()
+{
+    var now = new DateTimeOffset(2026, 7, 20, 10, 0, 0, TimeSpan.Zero);
+    var handler = new StubHttpMessageHandler(request =>
+    {
+        Assert(request.RequestUri?.AbsolutePath == "/api/v1/auth/refresh", "Refresh used the wrong endpoint.");
+        var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        Assert(body.Contains("refresh-old", StringComparison.Ordinal), "Refresh request omitted the refresh token.");
+        return JsonResponse("""
+            {"code":0,"message":"ok","data":{"access_token":"access-new","refresh_token":"refresh-new","expires_in":1800,"token_type":"Bearer"}}
+            """);
+    });
+    using var client = new RickTokenClient(
+        "https://example.test",
+        messageHandler: handler,
+        utcNow: () => now);
+
+    var session = client.RefreshSessionAsync("refresh-old", CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(session.AccessToken == "access-new", "Refreshed access token was not mapped.");
+    Assert(session.RefreshToken == "refresh-new", "Rotated refresh token was not mapped.");
+    Assert(session.ExpiresAt == now.AddSeconds(1800), "Refresh expiration was not converted to an absolute time.");
+}
+
+static void TestRefreshKeepsTokenWhenServerOmitsRotation()
+{
+    var handler = new StubHttpMessageHandler(request => JsonResponse("""
+        {"code":0,"message":"ok","data":{"access_token":"access-new","expires_in":1800,"token_type":"Bearer"}}
+        """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    var session = client.RefreshSessionAsync("refresh-current", CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(session.RefreshToken == "refresh-current", "Refresh discarded the existing token when no rotation was returned.");
+}
+
+static void TestAuthenticationErrorHidesServerMessage()
+{
+    const string sensitiveMessage = "synthetic-email@example.test synthetic-temporary-token";
+    var handler = new StubHttpMessageHandler(request => JsonResponse(
+        "{\"code\":\"invalid_grant\",\"message\":\"" + sensitiveMessage + "\",\"data\":null}"));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.RefreshSessionAsync("refresh-current", CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Rejected refresh was accepted.");
+    }
+    catch (RickTokenApiException exception)
+    {
+        Assert(exception.ApiCode == "invalid_grant", "Authentication error discarded the safe API code.");
+        Assert(!exception.Message.Contains(sensitiveMessage, StringComparison.Ordinal), "Authentication error exposed the server message.");
+    }
+}
+
+static void TestBusinessErrorHidesServerMessage()
+{
+    const string sensitiveMessage = "synthetic-cookie=session-value synthetic-key=sk-secret";
+    var handler = new StubHttpMessageHandler(request => JsonResponse(
+        "{\"code\":\"500\",\"message\":\"" + sensitiveMessage + "\",\"data\":null}"));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Rejected business response was accepted.");
+    }
+    catch (RickTokenApiException exception)
+    {
+        Assert(exception.ApiCode == "500", "Business error discarded the API code.");
+        Assert(!exception.Message.Contains(sensitiveMessage, StringComparison.Ordinal), "Business error exposed the server message.");
+    }
+}
+
+static void TestAuthenticationRejectionShowsStatusHint()
+{
+    const string serverMessage = "invalid email or password";
+    var handler = new StubHttpMessageHandler(request =>
+    {
+        Assert(request.RequestUri?.AbsolutePath == "/api/v1/auth/login", "Login used the wrong endpoint.");
+        return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent(
+                "{\"code\":401,\"message\":\"" + serverMessage + "\",\"reason\":\"INVALID_CREDENTIALS\"}",
+                Encoding.UTF8,
+                "application/json")
+        };
+    });
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.LoginAsync(
+            new LoginCredentials("user@example.test", "wrong-password"),
+            CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Rejected login was accepted.");
+    }
+    catch (RickTokenApiException exception)
+    {
+        Assert(exception.ApiCode == "401", "Authentication rejection discarded the API code.");
+        Assert(
+            exception.Message.Contains("邮箱或密码错误", StringComparison.Ordinal),
+            "Authentication rejection lacks a status hint.");
+        Assert(
+            !exception.Message.Contains(serverMessage, StringComparison.Ordinal),
+            "Authentication rejection exposed the server message.");
+    }
+}
+
+static void TestAuthenticationValidationErrorShowsFormatHint()
+{
+    var handler = new StubHttpMessageHandler(request =>
+    {
+        Assert(request.RequestUri?.AbsolutePath == "/api/v1/auth/login", "Login used the wrong endpoint.");
+        return new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(
+                "{\"code\":400,\"message\":\"Invalid request: Password is required\"}",
+                Encoding.UTF8,
+                "application/json")
+        };
+    });
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.LoginAsync(
+            new LoginCredentials("user@example.test", "password"),
+            CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Rejected login was accepted.");
+    }
+    catch (RickTokenApiException exception)
+    {
+        Assert(exception.ApiCode == "400", "Validation rejection discarded the API code.");
+        Assert(
+            exception.Message.Contains("认证请求无效", StringComparison.Ordinal),
+            "Validation rejection lacks a format hint.");
+    }
+}
+
+static void TestInteractiveLoginRequirementIsRejected()
+{
+    const string temporaryToken = "temporary-two-factor-token-must-not-leak";
+    var responseJson = "{\"code\":0,\"message\":\"ok\",\"data\":{\"requires_2fa\":true,\"temp_token\":\"" +
+        temporaryToken +
+        "\",\"user_email_masked\":\"u***@example.test\"}}";
+    var handler = new StubHttpMessageHandler(request => JsonResponse(responseJson));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.LoginAsync(
+            new LoginCredentials("user@example.test", "synthetic-password"),
+            CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Interactive authentication response was accepted.");
+    }
+    catch (InteractiveAuthenticationRequiredException exception)
+    {
+        Assert(!exception.Message.Contains(temporaryToken, StringComparison.Ordinal), "Interactive auth error leaked the temporary token.");
+    }
+}
+
+static void TestCloudflareJsChallengeIsDetected()
+{
+    var handler = new StubHttpMessageHandler(_ => ChallengeResponse("""
+        <!DOCTYPE html>
+        <html>
+          <head><title>Just a moment...</title></head>
+          <body>
+            <div class="main-wrapper" role="main">
+              <div class="ctp-checkbox-label">Enable JavaScript and cookies to continue</div>
+            </div>
+          </body>
+        </html>
+        """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Cloudflare challenge was accepted.");
+    }
+    catch (CloudflareChallengeException exception)
+    {
+        Assert(exception.ChallengeKind == CloudflareChallengeKind.JsChallenge, "JS challenge was misclassified.");
+        Assert(!exception.IsAuthenticationFailure, "Cloudflare challenge was classified as an authentication failure.");
+    }
+}
+
+static void TestCloudflareInteractiveChallengeIsDetected()
+{
+    var handler = new StubHttpMessageHandler(_ => ChallengeResponse("""
+        <!DOCTYPE html>
+        <html>
+          <head><title>Attention Required! | Cloudflare</title></head>
+          <body>
+            <div class="cf-chl-widget"><label>Verify you are human</label></div>
+          </body>
+        </html>
+        """));
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Interactive challenge was accepted.");
+    }
+    catch (CloudflareChallengeException exception)
+    {
+        Assert(exception.ChallengeKind == CloudflareChallengeKind.InteractiveChallenge, "Interactive challenge was misclassified.");
+    }
+}
+
+static void TestCloudflareChallengeSolverRetriesWithCookies()
+{
+    var callCount = 0;
+    string? seenCookieHeader = null;
+    string? seenUserAgent = null;
+    var handler = new StubHttpMessageHandler(request =>
+    {
+        callCount++;
+        seenCookieHeader = request.Headers.TryGetValues("Cookie", out var values)
+            ? string.Join("; ", values)
+            : null;
+        seenUserAgent = request.Headers.TryGetValues("User-Agent", out var agents)
+            ? string.Join("; ", agents)
+            : null;
+        if (callCount == 1)
+        {
+            return ChallengeResponse("""
+                <!DOCTYPE html>
+                <html>
+                  <head><title>Just a moment...</title></head>
+                  <body></body>
+                </html>
+                """);
+        }
+
+        return JsonResponse("""
+            {"code":0,"message":"ok","data":[{"id":1,"name":"Group 1","platform":"openai","status":"active"}]}
+            """);
+    });
+    using var solver = new StubCloudflareChallengeSolver(_ =>
+        new CloudflareChallengeSolution(
+            "SyntheticBrowser/1.0",
+            new Dictionary<string, string>
+            {
+                ["cf_clearance"] = "clearance-token",
+                ["__cf_bm"] = "bm-token"
+            }));
+    using var client = new RickTokenClient(
+        "https://example.test",
+        messageHandler: handler,
+        cloudflareChallengeSolver: solver);
+
+    var groups = client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+    Assert(callCount == 2, "Solver retry did not send exactly two requests.");
+    Assert(solver.SolveCalls == 1, "Solver was not invoked exactly once.");
+    Assert(
+        seenCookieHeader is not null &&
+        seenCookieHeader.Contains("cf_clearance=clearance-token", StringComparison.Ordinal),
+        "Solved cookie was not attached to the retry.");
+    Assert(
+        seenUserAgent == "SyntheticBrowser/1.0",
+        "Solver-provided User-Agent was not used for the retry.");
+    Assert(groups.Count == 1, "Successful retry did not parse the response.");
+}
+
+static void TestCloudflareSolverFailureDoesNotRetryForever()
+{
+    var callCount = 0;
+    var handler = new StubHttpMessageHandler(_ =>
+    {
+        callCount++;
+        return ChallengeResponse("""
+            <!DOCTYPE html>
+            <html>
+              <head><title>Just a moment...</title></head>
+              <body></body>
+            </html>
+            """);
+    });
+    using var solver = new StubCloudflareChallengeSolver(_ => null);
+    using var client = new RickTokenClient(
+        "https://example.test",
+        messageHandler: handler,
+        cloudflareChallengeSolver: solver);
+
+    try
+    {
+        client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("Unsolved challenge was accepted.");
+    }
+    catch (CloudflareChallengeException)
+    {
+        Assert(callCount == 1, "Solver failure triggered more than one request.");
+        Assert(solver.SolveCalls == 1, "Solver was invoked more than once.");
+    }
+}
+
+static void TestJsonBusinessErrorIsNotCloudflareChallenge()
+{
+    var handler = new StubHttpMessageHandler(_ =>
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = new StringContent("""{"code":403,"message":"forbidden","data":null}""", Encoding.UTF8, "application/json")
+        };
+        response.Headers.TryAddWithoutValidation("Server", "cloudflare");
+        return response;
+    });
+    using var client = new RickTokenClient("https://example.test", messageHandler: handler);
+
+    try
+    {
+        client.GetAvailableGroupsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        throw new InvalidOperationException("JSON 403 was accepted.");
+    }
+    catch (CloudflareChallengeException)
+    {
+        throw new InvalidOperationException("JSON 403 was misclassified as a Cloudflare challenge.");
+    }
+    catch (RickTokenApiException exception)
+    {
+        Assert(exception.StatusCode == HttpStatusCode.Forbidden, "JSON 403 lost its status code.");
+    }
+}
+static void TestEmptyKeySelectionRoundtrips()
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return;
+    }
+
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new AppSettingsStore(directory);
+        store.Save(new PersistentAppSettings
+        {
+            PersistCredentials = false,
+            KeySelectionInitialized = true,
+            SelectedKeyIds = []
+        }, null);
+
+        var loaded = store.Load();
+        Assert(loaded.Settings.KeySelectionInitialized, "Explicit empty selection lost its initialized state.");
+        Assert(loaded.Settings.SelectedKeyIds.Length == 0, "Explicit empty selection was not preserved.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
+
+static void TestFirstKeySelectionChoosesFirstActiveKey()
+{
+    var selected = KeySelectionPolicy.Resolve(
+        initialized: false,
+        savedIds: [],
+        keys:
+        [
+            new ApiKeyInfo { Id = 10, Status = "disabled" },
+            new ApiKeyInfo { Id = 20, Status = "active" },
+            new ApiKeyInfo { Id = 30, Status = "active" }
+        ]);
+
+    Assert(selected.SequenceEqual(new long[] { 20 }), "First load did not select only the first active Key.");
+}
+
+static void TestInitializedEmptyKeySelectionStaysEmpty()
+{
+    var keys = new[]
+    {
+        new ApiKeyInfo { Id = 10, Status = "active" },
+        new ApiKeyInfo { Id = 20, Status = "active" }
+    };
+    var empty = KeySelectionPolicy.Resolve(initialized: true, savedIds: [], keys);
+    var restored = KeySelectionPolicy.Resolve(initialized: true, savedIds: [20, 999], keys);
+
+    Assert(empty.Count == 0, "An initialized empty selection selected a Key again.");
+    Assert(restored.SequenceEqual(new long[] { 20 }), "Saved selection did not ignore unavailable Key IDs.");
+}
+
+static HttpResponseMessage JsonResponse(string json)
+{
+    return new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json")
+    };
+}
+
+static HttpResponseMessage ChallengeResponse(string body, HttpStatusCode status = HttpStatusCode.Forbidden)
+{
+    var response = new HttpResponseMessage(status)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "text/html")
+    };
+    response.Headers.TryAddWithoutValidation("Server", "cloudflare");
+    response.Headers.TryAddWithoutValidation("CF-Ray", "test-ray-hkg");
+    return response;
+}
+
+static ProviderStatus Provider(
+    long groupId,
+    double rate,
+    bool available,
+    double success,
+    DateTimeOffset checkedAt,
+    double? latency = 1000,
+    bool warning = false,
+    double confidence = 1)
+{
+    return new ProviderStatus
+    {
+        Id = $"provider-{groupId}",
+        GroupId = groupId,
+        PlanType = $"Plan {groupId}",
+        Platform = "openai",
+        PriceMultiplier = rate,
+        Available = available,
+        Enabled = true,
+        CheckedAt = checkedAt,
+        FirstTokenLatencyMs = latency,
+        LatencyConfidence = confidence,
+        SuccessRates = new Dictionary<string, double?> { ["6h"] = success },
+        WarningReasons = warning
+            ? [new ProviderWarningReason { Type = "test_warning", Message = "Synthetic warning" }]
+            : []
+    };
+}
+
+static GroupInfo Group(long id)
+{
+    return new GroupInfo
+    {
+        Id = id,
+        Name = $"Group {id}",
+        Platform = "openai",
+        RateMultiplier = 1,
+        Status = "active"
+    };
+}
+
+static RoutingCriteria Criteria() => new("openai", TimeSpan.FromMinutes(15));
+
+static void Assert(bool condition, string message)
+{
+    if (!condition)
+    {
+        throw new InvalidOperationException(message);
+    }
+}
+
+sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        return Task.FromResult(responder(request));
+    }
+}
+
+sealed class StubCloudflareChallengeSolver(
+    Func<Uri, CloudflareChallengeSolution?> solver) : ICloudflareChallengeSolver
+{
+    public int SolveCalls { get; private set; }
+
+    public Task<CloudflareChallengeSolution?> SolveAsync(
+        Uri origin,
+        CancellationToken cancellationToken)
+    {
+        SolveCalls++;
+        return Task.FromResult(solver(origin));
+    }
+
+    public void Dispose()
+    {
+    }
+}
+
+sealed class MemoryRouteStateStore(RouteState? initial = null) : IRouteStateStore
+{
+    private RouteState _state = initial ?? new();
+    public RouteState Current => _state;
+    public RouteState Load() => _state;
+    public void Save(RouteState state) => _state = state;
+}
+
+sealed class StubRickTokenClientFactory(IRickTokenApiClient client) : IRickTokenClientFactory
+{
+    public IRickTokenApiClient Create(
+        string baseUrl,
+        string? bearerToken,
+        string? cookie,
+        string? userAgent,
+        bool allowInsecureLoopback,
+        ICloudflareChallengeSolver? cloudflareChallengeSolver = null) => client;
+}
+
+sealed class RecordingRickTokenClientFactory(IRickTokenApiClient client) : IRickTokenClientFactory
+{
+    public List<string?> BearerTokens { get; } = [];
+
+    public IRickTokenApiClient Create(
+        string baseUrl,
+        string? bearerToken,
+        string? cookie,
+        string? userAgent,
+        bool allowInsecureLoopback,
+        ICloudflareChallengeSolver? cloudflareChallengeSolver = null)
+    {
+        BearerTokens.Add(bearerToken);
+        return client;
+    }
+}
+
+sealed class StubRickTokenApiClient(
+    DateTimeOffset now,
+    IReadOnlyList<ApiKeyInfo>? keys = null,
+    Func<int, long, long, Exception?>? updateFailure = null,
+    bool supportsRefresh = false,
+    IReadOnlyList<GroupInfo>? groups = null) : IRickTokenApiClient
+{
+    public int UpdateCalls { get; private set; }
+
+    public Task<GroupUsageStatsPage> GetGroupUsageStatsAsync(
+        string platform,
+        int samples = 100,
+        CancellationToken cancellationToken = default,
+        double? maxRate = null) =>
+        Task.FromResult(new GroupUsageStatsPage
+        {
+            SampleLimit = samples,
+            Items =
+            [
+                new GroupUsageStat
+                {
+                    Code = "Fast",
+                    GroupId = 2,
+                    Platform = "openai",
+                    RateMultiplier = 0.02,
+                    AverageTtftMs = 500,
+                    SampleCount = samples,
+                    LastSampleAt = now
+                }
+            ]
+        });
+
+    public Task<System.Text.Json.JsonElement> ValidateLoginAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<AuthSession> LoginAsync(LoginCredentials credentials, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<AuthSession> RefreshSessionAsync(string refreshToken, CancellationToken cancellationToken = default) =>
+        supportsRefresh
+            ? Task.FromResult(new AuthSession("refreshed-token", refreshToken, now.AddHours(1)))
+            : throw new NotSupportedException();
+
+    // 默认把分组 1 也返回：桩里的 Key 绑在分组 1 上，而 RoutingService 要靠
+    // /groups/available 的结果推断 Key 属于哪个平台，查不到就当它不属于任何平台。
+    public Task<IReadOnlyList<GroupInfo>> GetAvailableGroupsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<GroupInfo>>(groups ?? [GroupForStub(1), GroupForStub(2)]);
+
+    public Task<IReadOnlyDictionary<long, double>> GetUserGroupRatesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<long, double>>(new Dictionary<long, double>());
+
+    public Task<IReadOnlyList<ApiKeyInfo>> GetAllKeysAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ApiKeyInfo>>
+        (keys ??
+        [
+            new ApiKeyInfo { Id = 10, Name = "Key", Status = "active", GroupId = 1 }
+        ]);
+
+    public Task<ApiKeyInfo> UpdateKeyGroupAsync(long keyId, long groupId, CancellationToken cancellationToken = default)
+    {
+        UpdateCalls++;
+        if (updateFailure?.Invoke(UpdateCalls, keyId, groupId) is { } failure)
+        {
+            throw failure;
+        }
+
+        return Task.FromResult(new ApiKeyInfo
+        {
+            Id = keyId,
+            Name = "Key",
+            Status = "active",
+            GroupId = groupId,
+            Group = groups?.FirstOrDefault(group => group.Id == groupId) ?? GroupForStub(groupId)
+        });
+    }
+
+    public void Dispose()
+    {
+    }
+
+    private static GroupInfo GroupForStub(long id) => new()
+    {
+        Id = id,
+        Name = $"Group {id}",
+        Platform = "openai",
+        Status = "active"
+    };
+}
