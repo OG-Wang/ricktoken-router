@@ -62,8 +62,19 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
     {
-        context.Context.Response.Headers.CacheControl =
-            context.File.Name is "index.html" ? "no-store" : "public,max-age=86400";
+        // app.js / app.css 必须每次回源校验（304 很便宜，两个文件加起来才几十 KB）。
+        // 之前它们和图标一样按 24 小时缓存，靠 index.html 里的 ?v= 查询串来失效——
+        // 只要改了脚本却忘了同步改版本号，浏览器就会拿着旧脚本打新后端。
+        // 前后端约定的请求头改名时就是这么炸的：旧 app.js 继续发旧的头，
+        // 服务端一律回「请求来源校验失败」，而且用户自己看不出是缓存问题。
+        var name = context.File.Name;
+        context.Context.Response.Headers.CacheControl = name switch
+        {
+            "index.html" => "no-store",
+            _ when name.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+                   name.EndsWith(".css", StringComparison.OrdinalIgnoreCase) => "no-cache",
+            _ => "public,max-age=86400"
+        };
         context.Context.Response.Headers.XContentTypeOptions = "nosniff";
     }
 });
