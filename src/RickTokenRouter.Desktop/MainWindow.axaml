@@ -54,7 +54,15 @@
 
         <Border Grid.Row="1" Classes="section-rule">
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto,24,Auto,105,18,Auto,125,*">
-            <TextBlock Grid.Row="0" Grid.ColumnSpan="10" Text="路由策略" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <Grid Grid.Row="0" Grid.ColumnSpan="10" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,0,0,10">
+              <TextBlock Text="路由策略" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="平台" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource AppTextSecondaryBrush}" />
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0"
+                          ToolTip.Tip="两个平台各存一套路由设置。切换平台会同时切换下面的偏好、价格范围与置信度，并重新载入该平台的分组和令牌">
+                <RadioButton Content="OpenAI" GroupName="platform" IsChecked="{Binding IsOpenAi}" IsEnabled="{Binding CanChangePlatform}" Padding="14,7" />
+                <RadioButton Content="Anthropic" GroupName="platform" IsChecked="{Binding IsAnthropic}" IsEnabled="{Binding CanChangePlatform}" Padding="14,7" />
+              </StackPanel>
+            </Grid>
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="0">
               <RadioButton Content="省钱" GroupName="mode" IsChecked="{Binding IsEconomy}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
               <RadioButton Content="均衡" GroupName="mode" IsChecked="{Binding IsBalanced}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
