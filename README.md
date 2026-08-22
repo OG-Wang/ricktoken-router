@@ -84,7 +84,7 @@ Web 控制台自带一道登录门，防止同一台机器上的其他程序或�
 **Windows（PowerShell）**
 
 ```powershell
-$env:RICKTOKEN_WEB_PASSWORD = Read-Host '设置访问口令（至少 12 位）'
+$env:RICKTOKEN_WEB_PASSWORD =  '设置访问口令（至少 12 位）'
 .\web\ricktoken-router-web.exe
 ```
 
