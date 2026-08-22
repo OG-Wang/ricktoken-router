@@ -12,6 +12,13 @@ namespace RickTokenRouter.Desktop;
 
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
+    /// <summary>
+    /// 参与路由的平台。sub2api 还有 gemini / grok，本客户端暂不纳入。
+    /// 桌面端一次只路由一个平台，用界面上的单选钮切换。
+    /// </summary>
+    private const string OpenAiPlatform = "openai";
+    private const string AnthropicPlatform = "anthropic";
+
     public static IReadOnlyList<ThemeChoice> ThemeChoices { get; } =
     [
         new(AppThemeMode.System, "跟随系统"),
@@ -33,8 +40,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string? _manualRoutePlan;
     private bool _routingSettingsStale;
     private int _routingSettingsVersion;
+    private bool _suppressPlatformChange;
 
     [ObservableProperty] private string _baseUrl = "https://ricktoken.top";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOpenAi))]
+    [NotifyPropertyChangedFor(nameof(IsAnthropic))]
+    private string _platform = OpenAiPlatform;
     [ObservableProperty] private string _email = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string _bearerToken = string.Empty;
@@ -54,6 +66,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ManualRouteCommand))]
     [NotifyPropertyChangedFor(nameof(CanChangeRoutingMode))]
+    [NotifyPropertyChangedFor(nameof(CanChangePlatform))]
     private bool _isBusy;
     [ObservableProperty] private bool _autoRouting;
     [ObservableProperty] private string _status = "就绪";
@@ -78,6 +91,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string ConfidenceHeader => SortHeader("置信度 / 样本", "Confidence");
     public string WeightedScoreHeader => SortHeader("加权得分", "WeightedScore");
     public bool CanChangeRoutingMode => !IsBusy;
+    public bool CanChangePlatform => !IsBusy;
+
+    public bool IsOpenAi
+    {
+        get => IsPlatform(OpenAiPlatform);
+        set { if (value) Platform = OpenAiPlatform; }
+    }
+
+    public bool IsAnthropic
+    {
+        get => IsPlatform(AnthropicPlatform);
+        set { if (value) Platform = AnthropicPlatform; }
+    }
 
     public bool IsEconomy
     {
@@ -102,12 +128,68 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Load();
     }
 
+    partial void OnPlatformChanged(string? oldValue, string newValue)
+    {
+        if (_suppressPlatformChange ||
+            string.IsNullOrWhiteSpace(oldValue) ||
+            oldValue.Equals(newValue, StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateConnectionSummary();
+            return;
+        }
+
+        // openai 与 anthropic 的价格带完全不重叠（前者 0.09~0.17x，后者 1.2~1.3x），
+        // 共用一套阈值会让其中一个平台永远选不出候选，所以切换时把当前界面上的
+        // 阈值归档给旧平台，再把新平台自己那套读出来。
+        PersistentAppSettings settings;
+        try
+        {
+            settings = _store.Load().Settings;
+        }
+        catch (Exception exception)
+        {
+            // 配置读不出来就什么都不改，避免在属性 setter 里抛异常拖垮界面。
+            SetStatus(GetSafeMessage(exception), success: false);
+            return;
+        }
+
+        try
+        {
+            var platformSettings = new Dictionary<string, PlatformRoutingSettings>(
+                settings.PlatformSettings,
+                StringComparer.OrdinalIgnoreCase)
+            {
+                [oldValue] = CaptureRoutingSettings()
+            };
+            settings = settings with { PlatformSettings = platformSettings };
+            _store.Save(settings, settings.PersistCredentials ? _loadedCredentials : null);
+        }
+        catch (Exception exception)
+        {
+            // 归档失败（例如价格范围里此刻是一个无效数字）不该卡住切换本身，
+            // 旧平台这次的改动丢弃，状态栏已经把原因说清楚了。
+            SetStatus(GetSafeMessage(exception), success: false);
+        }
+
+        ApplyRoutingSettings(settings.ForPlatform(newValue));
+
+        // 三张表、手动路由锚点和上一轮结果都属于旧平台，全部作废。
+        ExitManualRoutingMode();
+        SelectedProvider = null;
+        Providers.Clear();
+        Groups.Clear();
+        Keys.Clear();
+        _lastCycleResult = null;
+        UpdateConnectionSummary();
+        MarkRoutingSettingsChanged();
+    }
+
     partial void OnRoutingModeChanged(RoutingMode value)
     {
         OnPropertyChanged(nameof(IsEconomy));
         OnPropertyChanged(nameof(IsBalanced));
         OnPropertyChanged(nameof(IsSpeed));
-        ConnectionSummary = $"API-only / {value}";
+        UpdateConnectionSummary();
         _routingSettingsStale = true;
         _routingSettingsVersion++;
         SelectedProvider = null;
@@ -400,11 +482,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             EnsureService();
+            // allowEmptyKeySelection：切到一个还没勾过 Key 的平台时，旧行为是直接抛
+            // 「没有选中的 active API Key」，结果三张表全空、用户连勾都没得勾。放开之后
+            // 该平台照常算候选并列出自己的 Key，只是这一轮不动任何 Key。
             var result = await _service!.RunOnceAsync(
                 dryRun,
                 forceRefresh,
                 cancellationToken,
-                CaptureSelectedKeyIds());
+                CaptureSelectedKeyIds(),
+                allowEmptyKeySelection: true);
             if (settingsVersion == _routingSettingsVersion)
             {
                 ApplyResult(result);
@@ -434,9 +520,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var snapshot = _store.Load();
         var credentials = snapshot.Credentials ?? BuildCredentials();
         _service = new RoutingService(
-            snapshot.Settings,
+            snapshot.Settings.ForPlatform(Platform),
             credentials,
-            new JsonRouteStateStore(_store.StorageDirectory),
+            // 每个平台一份路由状态：共用一份会让分组粘性失效——切到 anthropic 时
+            // 读到的「当前分组」是 openai 的，每轮都判定 CurrentRouteInvalid 强制切换。
+            new JsonRouteStateStore(_store.StorageDirectory, Platform),
             persistCredentials: (updated, token) =>
             {
                 token.ThrowIfCancellationRequested();
@@ -462,7 +550,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Groups.Clear();
         foreach (var group in result.Groups
                      .Where(group => group.Platform.Equals(
-                         RoutingModePlatform(),
+                         Platform,
                          StringComparison.OrdinalIgnoreCase))
                      .GroupBy(group => group.Id)
                      .Select(group => group.First())
@@ -491,7 +579,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var groupRows = Groups.ToDictionary(group => group.Id);
         foreach (var provider in result.Providers
                      .Where(provider => provider.Platform.Equals(
-                         RoutingModePlatform(),
+                         Platform,
                          StringComparison.OrdinalIgnoreCase))
                      .OrderBy(provider => provider.GroupId == targetId ? 0 : 1)
                      .ThenBy(provider => provider.PriceMultiplier))
@@ -517,7 +605,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         Keys.Clear();
         var selected = result.SelectedKeyIds.ToHashSet();
-        foreach (var key in result.Keys)
+        foreach (var key in result.Keys.Where(key => BelongsToCurrentPlatform(key, groups)))
         {
             Keys.Add(CreateKeyRow(key, selected.Contains(key.Id)));
         }
@@ -552,7 +640,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         UpdateAutomaticCandidateSummary(result);
 
         SetStatus(
-            $"{result.Decision.Reason}；切换 {result.ChangedKeyCount} 个，失败 {result.FailedKeyCount} 个。",
+            Keys.Count == 0
+                ? $"{DisplayPlatform(Platform)} 下没有绑定分组的 Key，仅展示候选。"
+                : result.SelectedKeyIds.Count == 0
+                    ? $"{DisplayPlatform(Platform)} 下没有勾选任何 Key，仅展示候选。"
+                    : $"{result.Decision.Reason}；切换 {result.ChangedKeyCount} 个，失败 {result.FailedKeyCount} 个。",
             result.FailedKeyCount == 0);
     }
 
@@ -563,7 +655,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var settings = _store.Load().Settings;
+        var settings = _store.Load().Settings.ForPlatform(Platform);
         var policy = settings.CreatePolicy() with
         {
             Mode = RoutingMode,
@@ -590,8 +682,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void ApplyManualResult(ManualRoutingResult result, ProviderRowViewModel selected)
     {
         Keys.Clear();
+        var groups = CurrentGroupsById();
         var selectedKeyIds = result.SelectedKeyIds.ToHashSet();
-        foreach (var key in result.Keys)
+        foreach (var key in result.Keys.Where(key => BelongsToCurrentPlatform(key, groups)))
         {
             Keys.Add(CreateKeyRow(key, selectedKeyIds.Contains(key.Id)));
         }
@@ -719,12 +812,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var settings = snapshot.Settings;
             _loadedCredentials = snapshot.Credentials ?? new PersistentCredentials();
             BaseUrl = settings.BaseUrl;
-            RoutingMode = settings.RoutingMode;
-            GroupStickiness = (decimal)settings.CreatePolicy().MinimumScoreAdvantageToSwitch;
-            MinimumPriceMultiplierText = FormatPriceMultiplier(settings.MinimumPriceMultiplier);
-            MaximumPriceMultiplierText = FormatPriceMultiplier(settings.MaximumPriceMultiplier);
-            ConfidenceImpact = (decimal)settings.ConfidenceImpact;
-            MinimumConfidence = (decimal)settings.MinimumConfidence;
+            // 载入时不能走 OnPlatformChanged 那条路：它会把此刻界面上那套默认阈值
+            // 当成「旧平台的设置」归档下去，覆盖掉磁盘上真正的配置。
+            _suppressPlatformChange = true;
+            try
+            {
+                Platform = NormalizePlatform(settings.Platform);
+            }
+            finally
+            {
+                _suppressPlatformChange = false;
+            }
+
+            ApplyRoutingSettings(settings.ForPlatform(Platform));
             PollingIntervalSeconds = settings.PollingIntervalSeconds;
             PersistCredentials = settings.PersistCredentials;
             SelectedThemeChoice = ThemeChoices.FirstOrDefault(choice => choice.Mode == settings.ThemeMode)
@@ -733,6 +833,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Password = _loadedCredentials.Password;
             BearerToken = _loadedCredentials.BearerToken;
             Cookie = _loadedCredentials.Cookie;
+            UpdateConnectionSummary();
         }
         catch (Exception exception)
         {
@@ -742,9 +843,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void SaveSettings()
     {
-        var (minimumPriceMultiplier, maximumPriceMultiplier) = ParsePriceRange();
-        var selectedIds = Keys.Where(key => key.Selected).Select(key => key.Id).ToArray();
+        var routing = CaptureRoutingSettings();
         var existing = _store.Load().Settings;
+        var loadedKeyIds = Keys.Select(key => key.Id).ToHashSet();
+        var selectedIds = Keys
+            .Where(key => key.Selected)
+            .Select(key => key.Id)
+            // Keys 表只列当前平台的 Key，直接覆盖会把另一个平台的勾选一起抹掉。
+            .Concat(existing.SelectedKeyIds.Where(keyId => !loadedKeyIds.Contains(keyId)))
+            .Distinct()
+            .Order()
+            .ToArray();
         var loadedGroupIds = Groups.Select(group => group.Id).ToHashSet();
         var blacklistedGroupIds = Groups
             .Where(group => group.Blacklisted)
@@ -753,15 +862,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             .Distinct()
             .Order()
             .ToArray();
+        var platformSettings = new Dictionary<string, PlatformRoutingSettings>(
+            existing.PlatformSettings,
+            StringComparer.OrdinalIgnoreCase)
+        {
+            [Platform] = routing
+        };
         var settings = existing with
         {
             BaseUrl = BaseUrl.Trim(),
-            RoutingMode = RoutingMode,
-            GroupStickiness = (double)GroupStickiness,
-            MinimumPriceMultiplier = minimumPriceMultiplier,
-            MaximumPriceMultiplier = maximumPriceMultiplier,
-            ConfidenceImpact = (double)ConfidenceImpact,
-            MinimumConfidence = (double)MinimumConfidence,
+            Platform = Platform,
+            // 扁平字段始终等于当前平台那一套：CLI 只认它们，Web 侧的
+            // SyncFlatRoutingFields 维持的也是同一条不变式。
+            RoutingMode = routing.RoutingMode,
+            GroupStickiness = routing.GroupStickiness,
+            MinimumPriceMultiplier = routing.MinimumPriceMultiplier,
+            MaximumPriceMultiplier = routing.MaximumPriceMultiplier,
+            ConfidenceImpact = routing.ConfidenceImpact,
+            MinimumConfidence = routing.MinimumConfidence,
+            PlatformSettings = platformSettings,
             PollingIntervalSeconds = (int)PollingIntervalSeconds,
             PersistCredentials = PersistCredentials,
             ThemeMode = SelectedThemeChoice?.Mode ?? AppThemeMode.System,
@@ -822,9 +941,67 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _profileLock = null;
     }
 
-    private string RoutingModePlatform()
+    private bool IsPlatform(string platform) =>
+        Platform.Equals(platform, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 界面只提供 openai 和 anthropic 两个选项。配置文件里若是 gemini / grok
+    /// 之类无法在界面上表示的平台，落回 openai。
+    /// </summary>
+    private static string NormalizePlatform(string? platform) =>
+        AnthropicPlatform.Equals(platform, StringComparison.OrdinalIgnoreCase)
+            ? AnthropicPlatform
+            : OpenAiPlatform;
+
+    private static string DisplayPlatform(string platform) =>
+        AnthropicPlatform.Equals(platform, StringComparison.OrdinalIgnoreCase) ? "Anthropic" : "OpenAI";
+
+    private void UpdateConnectionSummary() =>
+        ConnectionSummary = $"API-only / {DisplayPlatform(Platform)} / {RoutingMode}";
+
+    /// <summary>把界面上当前那套路由行为打包，用于存进某个平台的槽位。</summary>
+    private PlatformRoutingSettings CaptureRoutingSettings()
     {
-        return _store.Load().Settings.Platform;
+        var (minimumPriceMultiplier, maximumPriceMultiplier) = ParsePriceRange();
+        return new PlatformRoutingSettings
+        {
+            RoutingMode = RoutingMode,
+            GroupStickiness = (double)GroupStickiness,
+            MinimumPriceMultiplier = minimumPriceMultiplier,
+            MaximumPriceMultiplier = maximumPriceMultiplier,
+            ConfidenceImpact = (double)ConfidenceImpact,
+            MinimumConfidence = (double)MinimumConfidence
+        };
+    }
+
+    private void ApplyRoutingSettings(PersistentAppSettings settings)
+    {
+        RoutingMode = settings.RoutingMode;
+        GroupStickiness = (decimal)settings.CreatePolicy().MinimumScoreAdvantageToSwitch;
+        MinimumPriceMultiplierText = FormatPriceMultiplier(settings.MinimumPriceMultiplier);
+        MaximumPriceMultiplierText = FormatPriceMultiplier(settings.MaximumPriceMultiplier);
+        ConfidenceImpact = (decimal)settings.ConfidenceImpact;
+        MinimumConfidence = (decimal)settings.MinimumConfidence;
+    }
+
+    private IReadOnlyDictionary<long, GroupInfo> CurrentGroupsById() =>
+        _lastCycleResult?.Groups
+            .GroupBy(group => group.Id)
+            .ToDictionary(group => group.Key, group => group.First())
+        ?? new Dictionary<long, GroupInfo>();
+
+    /// <summary>
+    /// 判据和 RoutingService.BelongsToCurrentPlatform 保持一致：先按 group_id 查分组，
+    /// 查不到再看 Key 自带的 group 对象。两级都推不出平台的 Key（例如没绑定分组）
+    /// 不属于任何平台，两个平台下都不显示，也不会被路由。
+    /// </summary>
+    private bool BelongsToCurrentPlatform(ApiKeyInfo key, IReadOnlyDictionary<long, GroupInfo> groups)
+    {
+        var platform = key.GroupId is { } groupId && groups.TryGetValue(groupId, out var group)
+            ? group.Platform
+            : key.Group?.Platform;
+        return !string.IsNullOrWhiteSpace(platform) &&
+            platform.Equals(Platform, StringComparison.OrdinalIgnoreCase);
     }
 
     private void SetStatus(string message, bool success)
