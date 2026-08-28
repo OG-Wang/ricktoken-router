@@ -21,9 +21,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public static IReadOnlyList<ThemeChoice> ThemeChoices { get; } =
     [
-        new(AppThemeMode.System, "跟随系统"),
-        new(AppThemeMode.Light, "浅色"),
-        new(AppThemeMode.Dark, "深色")
+        new(AppThemeMode.System, "跟随系统", "System"),
+        new(AppThemeMode.Light, "浅色", "Light"),
+        new(AppThemeMode.Dark, "深色", "Dark")
+    ];
+
+    public static IReadOnlyList<LanguageChoice> LanguageChoices { get; } =
+    [
+        new(AppLanguage.Chinese, "中文"),
+        new(AppLanguage.English, "English")
     ];
 
     private readonly AppSettingsStore _store = new();
@@ -41,6 +47,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _routingSettingsStale;
     private int _routingSettingsVersion;
     private bool _suppressPlatformChange;
+    private string _statusSource = "就绪";
+    private string _candidateSummarySource = "目标分组：-";
 
     [ObservableProperty] private string _baseUrl = "https://ricktoken.top";
     [ObservableProperty]
@@ -76,6 +84,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _connectionSummary = "API-only / Balanced";
     [ObservableProperty] private RoutingMode _routingMode = RoutingMode.Balanced;
     [ObservableProperty] private ThemeChoice? _selectedThemeChoice = ThemeChoices[0];
+    [ObservableProperty] private AppLanguage _language = AppLanguage.Chinese;
+    [ObservableProperty] private LanguageChoice? _selectedLanguageChoice = LanguageChoices[0];
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ManualRouteCommand))]
     private ProviderRowViewModel? _selectedProvider;
@@ -84,12 +94,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ObservableCollection<GroupRowViewModel> Groups { get; } = [];
     public ObservableCollection<KeyRowViewModel> Keys { get; } = [];
 
-    public string GroupHeader => SortHeader("分组", "GroupId");
-    public string PlanHeader => SortHeader("方案", "Plan");
-    public string MultiplierHeader => SortHeader("倍率", "Multiplier");
-    public string LatencyHeader => SortHeader("首字", "Latency");
-    public string ConfidenceHeader => SortHeader("置信度 / 样本", "Confidence");
-    public string WeightedScoreHeader => SortHeader("加权得分", "WeightedScore");
+    public string GroupHeader => SortHeader(Localization.Get("group", Language), "GroupId");
+    public string PlanHeader => SortHeader(Localization.Get("plan", Language), "Plan");
+    public string MultiplierHeader => SortHeader(Localization.Get("multiplier", Language), "Multiplier");
+    public string LatencyHeader => SortHeader(Localization.Get("first_token", Language), "Latency");
+    public string ConfidenceHeader => SortHeader(Localization.Get("confidence_samples", Language), "Confidence");
+    public string WeightedScoreHeader => SortHeader(Localization.Get("weighted_score", Language), "WeightedScore");
     public bool CanChangeRoutingMode => !IsBusy;
     public bool CanChangePlatform => !IsBusy;
 
@@ -194,7 +204,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _routingSettingsVersion++;
         SelectedProvider = null;
         Providers.Clear();
-        CandidateSummary = "目标分组：请刷新后计算";
+        SetCandidateSummary("目标分组：请刷新后计算");
     }
 
     partial void OnGroupStickinessChanged(decimal value)
@@ -220,7 +230,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _routingSettingsStale = true;
         _routingSettingsVersion++;
-        CandidateSummary = "目标分组：请刷新后计算";
+        SetCandidateSummary("目标分组：请刷新后计算");
     }
 
     partial void OnAutoRoutingChanged(bool value)
@@ -264,6 +274,52 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         catch (Exception exception)
         {
             SetStatus(GetSafeMessage(exception), success: false);
+        }
+    }
+
+    partial void OnLanguageChanged(AppLanguage value)
+    {
+        if (SelectedLanguageChoice?.Language != value)
+        {
+            SelectedLanguageChoice = LanguageChoices.FirstOrDefault(choice => choice.Language == value)
+                ?? LanguageChoices[0];
+        }
+        if (Application.Current is App app)
+        {
+            app.SetTrayLanguage(value);
+        }
+        OnPropertyChanged(nameof(GroupHeader));
+        OnPropertyChanged(nameof(PlanHeader));
+        OnPropertyChanged(nameof(MultiplierHeader));
+        OnPropertyChanged(nameof(LatencyHeader));
+        OnPropertyChanged(nameof(ConfidenceHeader));
+        OnPropertyChanged(nameof(WeightedScoreHeader));
+        Status = Localization.TranslateMessage(_statusSource, value);
+        CandidateSummary = Localization.TranslateMessage(_candidateSummarySource, value);
+        OnPropertyChanged(nameof(ConnectionSummary));
+        foreach (var provider in Providers) provider.ApplyLanguage(value);
+        foreach (var group in Groups) group.ApplyLanguage(value);
+        foreach (var key in Keys) key.ApplyLanguage(value);
+        foreach (var theme in ThemeChoices) theme.ApplyLanguage(value);
+        try
+        {
+            var snapshot = _store.Load();
+            if (snapshot.Settings.Language != value)
+            {
+                _store.Save(snapshot.Settings with { Language = value }, snapshot.Credentials);
+            }
+        }
+        catch (Exception exception)
+        {
+            SetStatus(GetSafeMessage(exception), success: false);
+        }
+    }
+
+    partial void OnSelectedLanguageChoiceChanged(LanguageChoice? value)
+    {
+        if (value is not null && value.Language != Language)
+        {
+            Language = value.Language;
         }
     }
 
@@ -722,23 +778,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 row.GroupIdValue == groupId &&
                 row.Plan.Equals(_manualRoutePlan, StringComparison.CurrentCulture))
             ?? Providers.FirstOrDefault(row => row.GroupIdValue == groupId);
-        CandidateSummary = provider is null
+        SetCandidateSummary(provider is null
             ? $"目标分组：{groupId}（手动） / 方案：{_manualRoutePlan ?? "-"}"
-            : $"目标分组：{provider.GroupId}（手动） / 方案：{provider.Plan} / {provider.Multiplier} / {provider.Latency}";
+            : $"目标分组：{provider.GroupId}（手动） / 方案：{provider.Plan} / {provider.Multiplier} / {provider.Latency}");
     }
 
     private void UpdateAutomaticCandidateSummary(RoutingCycleResult result)
     {
         if (result.Decision.Target is not { } target)
         {
-            CandidateSummary = "目标分组：无可用候选";
+            SetCandidateSummary("目标分组：无可用候选");
             return;
         }
 
         var planName = string.IsNullOrWhiteSpace(target.Provider.PlanType)
             ? target.Group.Name
             : target.Provider.PlanType;
-        CandidateSummary = $"目标分组：{target.Group.Id} / 方案：{planName} / {target.EffectiveMultiplier:0.####}x / {FormatLatency(target.Provider.FirstTokenLatencyMs)}";
+        SetCandidateSummary($"目标分组：{target.Group.Id} / 方案：{planName} / {target.EffectiveMultiplier:0.####}x / {FormatLatency(target.Provider.FirstTokenLatencyMs)}");
     }
 
     private void SortProviderRows()
@@ -827,6 +883,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ApplyRoutingSettings(settings.ForPlatform(Platform));
             PollingIntervalSeconds = settings.PollingIntervalSeconds;
             PersistCredentials = settings.PersistCredentials;
+            Language = settings.Language;
             SelectedThemeChoice = ThemeChoices.FirstOrDefault(choice => choice.Mode == settings.ThemeMode)
                 ?? ThemeChoices[0];
             Email = _loadedCredentials.Email;
@@ -884,6 +941,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             PollingIntervalSeconds = (int)PollingIntervalSeconds,
             PersistCredentials = PersistCredentials,
             ThemeMode = SelectedThemeChoice?.Mode ?? AppThemeMode.System,
+            Language = Language,
             KeySelectionInitialized = Keys.Count > 0 || existing.KeySelectionInitialized,
             SelectedKeyIds = Keys.Count > 0 ? selectedIds : existing.SelectedKeyIds,
             BlacklistedGroupIds = Groups.Count > 0 ? blacklistedGroupIds : existing.BlacklistedGroupIds
@@ -1006,9 +1064,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void SetStatus(string message, bool success)
     {
-        Status = message;
+        _statusSource = message;
+        Status = Localization.TranslateMessage(message, Language);
         StatusIsSuccess = success;
         StatusIsError = !success;
+    }
+
+    private void SetCandidateSummary(string message)
+    {
+        _candidateSummarySource = message;
+        CandidateSummary = Localization.TranslateMessage(message, Language);
     }
 
     private static string GetSafeMessage(Exception exception)
@@ -1024,8 +1089,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         };
     }
 
-    private static string FormatLatency(double? latency) =>
-        latency is >= 0 && double.IsFinite(latency.Value) ? $"{latency:0} ms" : "未知";
+    private string FormatLatency(double? latency) =>
+        latency is >= 0 && double.IsFinite(latency.Value) ? $"{latency:0} ms" : Localization.Get("unknown", Language);
 
     public void Dispose()
     {
@@ -1034,9 +1099,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ResetService();
         _cloudflareChallengeSolver.Dispose();
     }
+
+    public string Localize(string key) => Localization.Get(key, Language);
 }
 
-public sealed record ThemeChoice(AppThemeMode Mode, string Name);
+public sealed class ThemeChoice : ObservableObject
+{
+    private readonly string _chineseName;
+    private readonly string _englishName;
+    private string _name;
+
+    public ThemeChoice(AppThemeMode mode, string chineseName, string englishName)
+    {
+        Mode = mode;
+        _chineseName = chineseName;
+        _englishName = englishName;
+        _name = chineseName;
+    }
+
+    public AppThemeMode Mode { get; }
+    public string Name
+    {
+        get => _name;
+        private set => SetProperty(ref _name, value);
+    }
+
+    public void ApplyLanguage(AppLanguage language) => Name = language == AppLanguage.English ? _englishName : _chineseName;
+}
+public sealed record LanguageChoice(AppLanguage Language, string Name);
 
 public sealed class ProviderRowViewModel : ObservableObject
 {
@@ -1044,6 +1134,7 @@ public sealed class ProviderRowViewModel : ObservableObject
     private readonly ProviderStatus _provider;
     private readonly string _baseState;
     private readonly bool _baseCanManualRoute;
+    private AppLanguage _language = AppLanguage.Chinese;
     private double? _weightedScoreValue;
     private string _weightedScore = "-";
 
@@ -1130,10 +1221,19 @@ public sealed class ProviderRowViewModel : ObservableObject
             }
         }
     }
-    public string BlacklistToolTip => Blacklisted ? "已禁用，点击恢复候选" : "点击禁用此分组";
-    public string State => Blacklisted ? "黑名单" : _baseState;
+    public string BlacklistToolTip => Blacklisted
+        ? Localization.Get("disabled_restore", _language)
+        : Localization.Get("disable_group", _language);
+    public string State => Localization.TranslateMessage(Blacklisted ? "黑名单" : _baseState, _language);
     public string CheckedAt { get; }
     public bool CanManualRoute => _baseCanManualRoute && !Blacklisted;
+
+    public void ApplyLanguage(AppLanguage language)
+    {
+        _language = language;
+        OnPropertyChanged(nameof(BlacklistToolTip));
+        OnPropertyChanged(nameof(State));
+    }
 
     public void ApplyEvaluation(RouteEvaluation evaluation)
     {
@@ -1165,25 +1265,35 @@ public sealed class ProviderRowViewModel : ObservableObject
 public sealed partial class GroupRowViewModel : ObservableObject
 {
     [ObservableProperty] private bool _blacklisted;
+    private readonly string _status;
+    private AppLanguage _language = AppLanguage.Chinese;
 
     public GroupRowViewModel(GroupInfo group, bool blacklisted)
     {
         Id = group.Id;
         Name = group.Name;
         Platform = group.Platform;
-        Status = group.Status;
+        _status = group.Status;
         _blacklisted = blacklisted;
     }
 
     public long Id { get; }
     public string Name { get; }
     public string Platform { get; }
-    public string Status { get; }
+    public string Status => Localization.TranslateMessage(_status, _language);
+
+    public void ApplyLanguage(AppLanguage language)
+    {
+        _language = language;
+        OnPropertyChanged(nameof(Status));
+    }
 }
 
 public sealed partial class KeyRowViewModel : ObservableObject
 {
     [ObservableProperty] private bool _selected;
+    private readonly string _groupName;
+    private AppLanguage _language = AppLanguage.Chinese;
 
     public KeyRowViewModel(ApiKeyInfo key, bool selected)
     {
@@ -1191,7 +1301,7 @@ public sealed partial class KeyRowViewModel : ObservableObject
         Name = key.Name;
         Status = key.Status;
         GroupId = key.GroupId?.ToString() ?? "-";
-        GroupName = key.Group?.Name ?? "未绑定";
+        _groupName = key.Group?.Name ?? "未绑定";
         _selected = selected;
     }
 
@@ -1199,5 +1309,11 @@ public sealed partial class KeyRowViewModel : ObservableObject
     public string Name { get; }
     public string Status { get; }
     public string GroupId { get; }
-    public string GroupName { get; }
+    public string GroupName => Localization.TranslateMessage(_groupName, _language);
+
+    public void ApplyLanguage(AppLanguage language)
+    {
+        _language = language;
+        OnPropertyChanged(nameof(GroupName));
+    }
 }

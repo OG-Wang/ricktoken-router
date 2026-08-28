@@ -24,6 +24,7 @@ public sealed record SettingsUpdateRequest(
     int PollingIntervalSeconds,
     bool PersistCredentials,
     AppThemeMode ThemeMode,
+    AppLanguage Language,
     long[] SelectedKeyIds,
     long[] BlacklistedGroupIds,
     PlatformSettingsUpdate[] Platforms);
@@ -52,6 +53,7 @@ public sealed record WebSettings(
     bool CanPersistCredentials,
     string CredentialProtection,
     AppThemeMode ThemeMode,
+    AppLanguage Language,
     long[] SelectedKeyIds,
     long[] BlacklistedGroupIds);
 

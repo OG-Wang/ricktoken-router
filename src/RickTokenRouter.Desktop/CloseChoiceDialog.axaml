@@ -1,8 +1,10 @@
 <Window
     x:Class="RickTokenRouter.Desktop.CloseChoiceDialog"
+    x:DataType="local:CloseChoiceDialog"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="关闭 RickToken Router"
+    xmlns:local="using:RickTokenRouter.Desktop"
+    Title="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=close_title}"
     Icon="/Assets/app-icon.ico"
     Width="450"
     Height="210"
@@ -15,14 +17,14 @@
   <Grid Margin="24" RowDefinitions="Auto,Auto,*,Auto">
     <TextBlock
         Grid.Row="0"
-        Text="关闭 RickToken Router？"
+        Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=close_question}"
         FontSize="18"
         FontWeight="SemiBold"
         Foreground="{DynamicResource AppTextPrimaryBrush}" />
     <TextBlock
         Grid.Row="1"
         Margin="0,8,0,0"
-        Text="选择在系统托盘继续运行，或结束当前进程。"
+        Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=close_description}"
         TextWrapping="Wrap"
         Foreground="{DynamicResource AppTextSecondaryBrush}" />
     <StackPanel
@@ -30,9 +32,9 @@
         Orientation="Horizontal"
         HorizontalAlignment="Right"
         Spacing="8">
-      <Button Classes="command" Content="取消" IsCancel="True" Click="OnCancel" />
-      <Button Classes="command" Content="最小化到托盘" IsDefault="True" Click="OnMinimize" />
-      <Button Classes="command danger" Content="退出应用" Click="OnExit" />
+      <Button Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=cancel}" IsCancel="True" Click="OnCancel" />
+      <Button Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=minimize_to_tray}" IsDefault="True" Click="OnMinimize" />
+      <Button Classes="command danger" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=exit}" Click="OnExit" />
     </StackPanel>
   </Grid>
 </Window>

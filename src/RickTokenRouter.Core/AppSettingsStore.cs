@@ -29,6 +29,7 @@ public sealed record PlatformRoutingSettings
 
 public sealed record PersistentAppSettings
 {
+    public AppLanguage Language { get; init; } = AppLanguage.Chinese;
     public bool PersistCredentials { get; init; }
     public string BaseUrl { get; init; } = "https://ricktoken.top";
     public bool AllowInsecureLoopback { get; init; }

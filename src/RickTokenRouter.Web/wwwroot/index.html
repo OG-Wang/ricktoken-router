@@ -19,14 +19,14 @@
           <p>Web Console</p>
         </div>
       </div>
-      <label class="field-label" for="webPassword">访问口令</label>
+      <label class="field-label" for="webPassword" id="webPasswordLabel">访问口令</label>
       <div class="secret-field">
         <input id="webPassword" name="password" type="password" autocomplete="current-password" required autofocus>
         <button class="icon-button" id="toggleLoginPassword" type="button" title="显示或隐藏口令" aria-label="显示或隐藏口令">
           <span aria-hidden="true">◉</span>
         </button>
       </div>
-      <button class="primary-button login-button" type="submit">登录</button>
+      <button class="primary-button login-button" type="submit" id="loginButton">登录</button>
       <p class="form-error" id="loginError" role="alert"></p>
     </form>
   </section>
@@ -44,11 +44,18 @@
         <div class="target-summary" id="candidateSummary">目标分组：-</div>
         <div class="topbar-actions">
           <label class="compact-select">
-            <span>主题</span>
+            <span id="themeLabel">主题</span>
             <select id="themeSelect" aria-label="主题">
               <option value="system">跟随系统</option>
               <option value="light">浅色</option>
               <option value="dark">深色</option>
+            </select>
+          </label>
+          <label class="compact-select">
+            <span id="languageLabel">语言</span>
+            <select id="languageSelect" aria-label="语言">
+              <option value="zh-CN">中文</option>
+              <option value="en-US">English</option>
             </select>
           </label>
           <button class="icon-button" id="logoutButton" type="button" title="退出登录" aria-label="退出登录">
@@ -66,25 +73,25 @@
         </div>
         <div class="connection-grid">
           <label class="field wide-field">
-            <span>站点</span>
+            <span id="siteLabel">站点</span>
             <div class="input-action">
               <input id="baseUrl" type="url" inputmode="url" autocomplete="url">
               <a class="icon-button" id="visitSite" href="https://ricktoken.top" target="_blank" rel="noreferrer" title="访问站点" aria-label="访问站点">↗</a>
             </div>
           </label>
           <label class="field">
-            <span>邮箱</span>
+            <span id="emailLabel">邮箱</span>
             <input id="email" type="email" autocomplete="username">
           </label>
           <label class="field">
-            <span>密码</span>
+            <span id="passwordLabel">密码</span>
             <div class="secret-field">
               <input id="password" type="password" autocomplete="new-password" placeholder="保持不变">
               <button class="icon-button clear-secret" id="clearPassword" type="button" title="清除已保存的密码" aria-label="清除已保存的密码">×</button>
             </div>
           </label>
           <label class="field wide-field">
-            <span>Token</span>
+            <span id="tokenLabel">Token</span>
             <div class="secret-field">
               <input id="bearerToken" type="password" autocomplete="off" placeholder="保持不变">
               <button class="icon-button clear-secret" id="clearToken" type="button" title="清除已保存的 Token" aria-label="清除已保存的 Token">×</button>
@@ -93,14 +100,14 @@
         </div>
         <div class="strategy-row global-row">
           <label class="inline-field" for="pollingInterval">
-            <span>轮询间隔</span>
+            <span id="pollingLabel">轮询间隔</span>
             <input id="pollingInterval" type="number" min="30" max="3600" step="30">
-            <span>秒</span>
+            <span id="secondsLabel">秒</span>
           </label>
           <label class="switch-field">
             <input id="persistCredentials" type="checkbox">
             <span class="switch" aria-hidden="true"></span>
-            <span>安全保存认证</span>
+            <span id="secureAuthLabel">安全保存认证</span>
           </label>
         </div>
       </section>
@@ -119,25 +126,25 @@
             <label><input type="radio" name="routingMode" value="speed"><span>极速</span></label>
           </div>
           <label class="inline-field" for="groupStickiness">
-            <span>分组粘性</span>
+            <span id="stickinessLabel">分组粘性</span>
             <input id="groupStickiness" type="number" min="0" max="10" step="0.01">
           </label>
           <label class="inline-field price-range" for="minimumPriceMultiplier">
-            <span>价格范围</span>
+            <span id="priceRangeLabel">价格范围</span>
             <input id="minimumPriceMultiplier" type="text" inputmode="decimal" autocomplete="off" aria-label="最低价格倍率">
-            <span>至</span>
+            <span id="priceToLabel">至</span>
             <input id="maximumPriceMultiplier" type="text" inputmode="decimal" autocomplete="off" aria-label="最高价格倍率">
           </label>
         </div>
         <details class="advanced-settings">
-          <summary>置信度高级设置</summary>
+          <summary id="confidenceAdvancedLabel">置信度高级设置</summary>
           <div class="advanced-grid">
             <label class="field">
-              <span>影响强度</span>
+              <span id="impactLabel">影响强度</span>
               <input id="confidenceImpact" type="number" min="0" max="2" step="0.05" title="范围 0-2">
             </label>
             <label class="field">
-              <span>最低置信度</span>
+              <span id="minConfidenceLabel">最低置信度</span>
               <input id="minimumConfidence" type="number" min="0" max="1" step="0.01" title="范围 0-1">
             </label>
           </div>
@@ -151,7 +158,7 @@
         </div>
         <div class="table-frame compact-table-frame">
           <table class="data-table group-table">
-            <thead><tr><th>禁用</th><th>ID</th><th>名称</th><th>平台</th><th>状态</th></tr></thead>
+            <thead><tr><th id="groupDisableHeader">禁用</th><th>ID</th><th id="groupNameHeader">名称</th><th id="groupPlatformHeader">平台</th><th id="groupStatusHeader">状态</th></tr></thead>
             <tbody id="groupRows"><tr><td class="empty-state" colspan="5">刷新后显示分组</td></tr></tbody>
           </table>
         </div>
@@ -181,14 +188,14 @@
             <thead>
               <tr>
                 <th class="select-column" aria-label="选择"></th>
-                <th>分组</th>
-                <th>方案</th>
+                <th id="providerGroupHeader">分组</th>
+                <th id="providerPlanHeader">方案</th>
                 <th><button class="sort-button" type="button" data-sort="multiplier">倍率 <span></span></button></th>
                 <th><button class="sort-button" type="button" data-sort="latency">首字 <span></span></button></th>
                 <th><button class="sort-button" type="button" data-sort="confidence">置信度 / 样本 <span></span></button></th>
                 <th><button class="sort-button" type="button" data-sort="weightedScore">加权得分 <span></span></button></th>
-                <th>状态</th>
-                <th>最后样本</th>
+                <th id="providerStatusHeader">状态</th>
+                <th id="providerLastSampleHeader">最后样本</th>
               </tr>
             </thead>
             <tbody id="providerRows"><tr><td class="empty-state" colspan="9">刷新后显示方案</td></tr></tbody>
@@ -203,7 +210,7 @@
         </div>
         <div class="table-frame key-frame">
           <table class="data-table key-table">
-            <thead><tr><th>路由</th><th>ID</th><th>Key</th><th>状态</th><th>分组</th><th>分组名称</th></tr></thead>
+            <thead><tr><th id="keyRouteHeader">路由</th><th>ID</th><th>Key</th><th id="keyStatusHeader">状态</th><th id="keyGroupHeader">分组</th><th id="keyGroupNameHeader">分组名称</th></tr></thead>
             <tbody id="keyRows"><tr><td class="empty-state" colspan="6">刷新后显示 Key</td></tr></tbody>
           </table>
         </div>

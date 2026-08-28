@@ -88,6 +88,7 @@ var tests = new (string Name, Action Body)[]
     ("Empty key selection roundtrips", TestEmptyKeySelectionRoundtrips),
     ("First key selection chooses first active key", TestFirstKeySelectionChoosesFirstActiveKey),
     ("Initialized empty key selection stays empty", TestInitializedEmptyKeySelectionStaysEmpty)
+    ,("Language translations and settings roundtrip", TestLanguageTranslationsAndSettingsRoundtrip)
 };
 
 var failures = 0;
@@ -131,6 +132,26 @@ if (Environment.GetEnvironmentVariable("RICKTOKEN_SMOKE_TEST") == "1")
 }
 
 return failures == 0 ? 0 : 1;
+
+static void TestLanguageTranslationsAndSettingsRoundtrip()
+{
+    Assert(Localization.Get("save", AppLanguage.Chinese) == "保存", "Chinese save translation changed.");
+    Assert(Localization.Get("save", AppLanguage.English) == "Save", "English save translation missing.");
+    Assert(Localization.TranslateMessage("没有可用候选", AppLanguage.English) == "No available candidates", "English route reason translation missing.");
+    Assert(Localization.TranslateMessage("目标分组：无可用候选", AppLanguage.English) == "Target group: no available candidate", "English candidate translation missing.");
+
+    var directory = Path.Combine(Path.GetTempPath(), "RickTokenRouter.Tests", Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new AppSettingsStore(directory, new UnavailableCredentialProtector("test"));
+        store.Save(new PersistentAppSettings { Language = AppLanguage.English }, null);
+        Assert(store.Load().Settings.Language == AppLanguage.English, "Language setting did not roundtrip.");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
 
 static void TestBearerNormalization()
 {

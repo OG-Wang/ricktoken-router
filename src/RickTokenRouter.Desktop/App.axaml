@@ -2,6 +2,7 @@
     x:Class="RickTokenRouter.Desktop.App"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:RickTokenRouter.Desktop"
     RequestedThemeVariant="Default">
   <TrayIcon.Icons>
     <TrayIcons>
@@ -22,6 +23,7 @@
   </TrayIcon.Icons>
   <Application.Resources>
     <ResourceDictionary>
+      <local:LanguageTextConverter x:Key="LanguageText" />
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F6F7F9" />

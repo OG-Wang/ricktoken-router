@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using RickTokenRouter.Core;
 
 namespace RickTokenRouter.Desktop;
 
@@ -13,9 +14,17 @@ public enum CloseChoice
 
 public sealed partial class CloseChoiceDialog : Window
 {
-    public CloseChoiceDialog()
+    public AppLanguage Language { get; }
+
+    public CloseChoiceDialog() : this(AppLanguage.Chinese)
     {
+    }
+
+    public CloseChoiceDialog(AppLanguage language)
+    {
+        Language = language;
         AvaloniaXamlLoader.Load(this);
+        DataContext = this;
     }
 
     private void OnCancel(object? sender, RoutedEventArgs e) => Close(CloseChoice.Cancel);

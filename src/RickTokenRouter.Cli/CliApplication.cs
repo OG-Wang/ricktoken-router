@@ -9,6 +9,7 @@ namespace RickTokenRouter.Cli;
 
 internal static class CliApplication
 {
+    private static AppLanguage _language = AppLanguage.Chinese;
     private static readonly Lazy<PlaywrightCloudflareChallengeSolver> CloudflareSolver =
         new(() => new PlaywrightCloudflareChallengeSolver());
 
@@ -21,6 +22,8 @@ internal static class CliApplication
 
     public static async Task<int> RunAsync(string[] args)
     {
+        _language = ParseLanguage(args);
+        args = RemoveLanguageOptions(args);
         using var shutdown = new CancellationTokenSource();
         Console.CancelKeyPress += (_, eventArgs) =>
         {
@@ -56,12 +59,12 @@ internal static class CliApplication
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("已停止。" );
+            Console.Error.WriteLine(Localization.TranslateMessage("已停止。", _language));
             return 0;
         }
         catch (InvalidOperationException exception)
         {
-            Console.Error.WriteLine(exception.Message);
+            Console.Error.WriteLine(Localization.TranslateMessage(exception.Message, _language));
             return exception.Message.Contains("认证", StringComparison.Ordinal) ||
                 exception.Message.Contains("凭据", StringComparison.Ordinal)
                 ? 3
@@ -69,27 +72,27 @@ internal static class CliApplication
         }
         catch (RickTokenApiException exception)
         {
-            Console.Error.WriteLine(exception.Message);
+            Console.Error.WriteLine(Localization.TranslateMessage(exception.Message, _language));
             return exception.IsAuthenticationFailure ? 4 : 5;
         }
         catch (HttpRequestException)
         {
-            Console.Error.WriteLine("网络连接失败。" );
+            Console.Error.WriteLine(Localization.TranslateMessage("网络连接失败。", _language));
             return 5;
         }
         catch (ArgumentException exception)
         {
-            Console.Error.WriteLine(exception.Message);
+            Console.Error.WriteLine(Localization.TranslateMessage(exception.Message, _language));
             return 2;
         }
         catch (UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("配置目录不可写。请设置可写的 HOME 或 XDG_CONFIG_HOME。" );
+            Console.Error.WriteLine(Localization.TranslateMessage("配置目录不可写。请设置可写的 HOME 或 XDG_CONFIG_HOME。", _language));
             return 6;
         }
         catch (IOException)
         {
-            Console.Error.WriteLine("读取或写入本地配置失败。" );
+            Console.Error.WriteLine(Localization.TranslateMessage("读取或写入本地配置失败。", _language));
             return 6;
         }
     }
@@ -148,9 +151,13 @@ internal static class CliApplication
                         store.Save(settings with { PersistCredentials = true }, savedCredentials);
                     }
 
-                    Console.WriteLine(persist
-                        ? $"登录成功，session 已安全保存，有效期至 {session.ExpiresAt:O}。"
-                        : $"登录成功，session 未保存，有效期至 {session.ExpiresAt:O}。" );
+                    Console.WriteLine(_language == AppLanguage.English
+                        ? persist
+                            ? $"Login succeeded; the session was saved securely and expires at {session.ExpiresAt:O}."
+                            : $"Login succeeded; the session was not saved and expires at {session.ExpiresAt:O}."
+                        : persist
+                            ? $"登录成功，session 已安全保存，有效期至 {session.ExpiresAt:O}。"
+                            : $"登录成功，session 未保存，有效期至 {session.ExpiresAt:O}。");
                     return 0;
                 }
                 finally
@@ -186,7 +193,8 @@ internal static class CliApplication
                         new PersistentCredentials { BearerToken = token });
                 }
 
-                Console.WriteLine(persist ? "Token 有效并已安全保存。" : "Token 有效，但未保存。" );
+            Console.WriteLine(Localization.TranslateMessage(
+                persist ? "Token 有效并已安全保存。" : "Token 有效，但未保存。", _language));
                 return 0;
             }
             default:
@@ -208,7 +216,7 @@ internal static class CliApplication
         using var profileLock = ProfileLock.TryAcquire(store.StorageDirectory);
         if (profileLock is null)
         {
-            Console.Error.WriteLine("另一个 RickTokenRouter 实例正在使用当前 profile。" );
+            Console.Error.WriteLine(Localization.TranslateMessage("另一个 RickTokenRouter 实例正在使用当前 profile。", _language));
             return 7;
         }
 
@@ -379,7 +387,7 @@ internal static class CliApplication
 
         var updated = ApplyCommandOptions(snapshot.Settings, args[1..]);
         store.Save(updated, snapshot.Credentials);
-        Console.WriteLine("配置已保存。" );
+        Console.WriteLine(Localization.TranslateMessage("配置已保存。", _language));
         return 0;
     }
 
@@ -507,7 +515,7 @@ internal static class CliApplication
         var decision = result.Decision;
         if (decision.Target is null)
         {
-            Console.WriteLine($"[{result.CompletedAt:O}] 无可用路由。" );
+            Console.WriteLine($"[{result.CompletedAt:O}] {(_language == AppLanguage.English ? "No available route." : "无可用路由。")}" );
             return;
         }
 
@@ -602,7 +610,7 @@ internal static class CliApplication
         }
         else
         {
-            Console.Error.WriteLine($"[{DateTimeOffset.UtcNow:O}] {message}" );
+            Console.Error.WriteLine($"[{DateTimeOffset.UtcNow:O}] {Localization.TranslateMessage(message, _language)}" );
         }
     }
 
@@ -635,7 +643,9 @@ internal static class CliApplication
         else
         {
             Console.Error.WriteLine(
-                $"[{DateTimeOffset.UtcNow:O}] 配置已热重载，轮询间隔：{settings.PollingIntervalSeconds} 秒。" );
+                $"[{DateTimeOffset.UtcNow:O}] {( _language == AppLanguage.English
+                    ? $"Configuration reloaded; polling interval: {settings.PollingIntervalSeconds} sec."
+                    : $"配置已热重载，轮询间隔：{settings.PollingIntervalSeconds} 秒。")}" );
         }
     }
 
@@ -660,7 +670,9 @@ internal static class CliApplication
         else
         {
             Console.Error.WriteLine(
-                $"[{DateTimeOffset.UtcNow:O}] 配置热重载失败，继续使用当前配置：{exception.Message}" );
+                $"[{DateTimeOffset.UtcNow:O}] {( _language == AppLanguage.English
+                    ? $"Configuration reload failed; continuing with current settings: {Localization.TranslateMessage(exception.Message, _language)}"
+                    : $"配置热重载失败，继续使用当前配置：{exception.Message}")}" );
         }
     }
 
@@ -694,7 +706,9 @@ internal static class CliApplication
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"审计日志写入失败：{exception.Message}");
+            Console.Error.WriteLine(_language == AppLanguage.English
+                ? $"Audit log write failed: {exception.Message}"
+                : $"审计日志写入失败：{exception.Message}");
         }
     }
 
@@ -815,10 +829,39 @@ internal static class CliApplication
     private static bool IsHelp(string value) =>
         value is "help" or "--help" or "-h";
 
+    private static AppLanguage ParseLanguage(string[] args)
+    {
+        var value = GetOption(args, "--language") ?? Environment.GetEnvironmentVariable("RICKTOKEN_LANGUAGE");
+        return value?.Trim().ToLowerInvariant() switch
+        {
+            "en" or "en-us" or "english" => AppLanguage.English,
+            _ => AppLanguage.Chinese
+        };
+    }
+
+    private static string[] RemoveLanguageOptions(string[] args)
+    {
+        var result = new List<string>(args.Length);
+        for (var index = 0; index < args.Length; index++)
+        {
+            if (args[index].Equals("--language", StringComparison.OrdinalIgnoreCase))
+            {
+                index++;
+                continue;
+            }
+
+            result.Add(args[index]);
+        }
+
+        return result.ToArray();
+    }
+
     private static int FailUsage(string message)
     {
-        Console.Error.WriteLine(message);
-        Console.Error.WriteLine("运行 ricktoken-router --help 查看用法。" );
+        Console.Error.WriteLine(Localization.TranslateMessage(message, _language));
+        Console.Error.WriteLine(_language == AppLanguage.English
+            ? "Run ricktoken-router --help for usage."
+            : "运行 ricktoken-router --help 查看用法。" );
         return 2;
     }
 
@@ -838,6 +881,7 @@ internal static class CliApplication
               ricktoken-router config set [options]
 
             Configuration options:
+              --language <zh-CN|en-US> (or RICKTOKEN_LANGUAGE)
               --base-url <https-url>
               --platform <openai|anthropic|gemini|antigravity|grok>
               --mode <economy|balanced|speed>

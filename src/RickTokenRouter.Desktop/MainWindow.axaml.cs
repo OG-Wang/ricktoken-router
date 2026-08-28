@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using RickTokenRouter.Core;
 
 namespace RickTokenRouter.Desktop;
 
@@ -34,7 +35,9 @@ public sealed partial class MainWindow : Window
         _closeDialogOpen = true;
         try
         {
-            var choice = await new CloseChoiceDialog().ShowDialog<CloseChoice>(this);
+            var choice = await new CloseChoiceDialog(
+                (DataContext as MainWindowViewModel)?.Language ?? AppLanguage.Chinese)
+                .ShowDialog<CloseChoice>(this);
             switch (choice)
             {
                 case CloseChoice.Minimize:

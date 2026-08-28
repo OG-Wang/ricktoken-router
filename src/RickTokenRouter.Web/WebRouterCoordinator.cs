@@ -98,6 +98,7 @@ public sealed class WebRouterCoordinator : BackgroundService
                 PollingIntervalSeconds = Math.Clamp(request.PollingIntervalSeconds, 30, 3600),
                 PersistCredentials = request.PersistCredentials,
                 ThemeMode = request.ThemeMode,
+                Language = request.Language,
                 PlatformSettings = platformSettings,
                 KeySelectionInitialized = HasAnyResult()
                     ? true
@@ -453,6 +454,7 @@ public sealed class WebRouterCoordinator : BackgroundService
                 _store.CanPersistCredentials,
                 _store.CredentialProtection,
                 settings.ThemeMode,
+                settings.Language,
                 effectiveSelectedIds,
                 settings.BlacklistedGroupIds),
             platforms,

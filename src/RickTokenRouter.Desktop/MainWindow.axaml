@@ -14,17 +14,27 @@
     Background="{DynamicResource AppBackgroundBrush}">
   <Grid RowDefinitions="Auto,*,Auto">
     <Border Grid.Row="0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,0,0,1" Padding="18,14">
-      <Grid ColumnDefinitions="*,Auto,24,Auto">
+      <Grid ColumnDefinitions="*,Auto,24,Auto,24,Auto">
         <StackPanel Spacing="2">
           <TextBlock Text="RickToken Router" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AppTextPrimaryBrush}" />
           <TextBlock Text="{Binding ConnectionSummary}" FontSize="12" Foreground="{DynamicResource AppTextSecondaryBrush}" />
         </StackPanel>
         <TextBlock Grid.Column="1" Text="{Binding CandidateSummary}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AppSuccessBrush}" />
         <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="主题" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" />
+          <TextBlock Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=theme}" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" />
           <ComboBox Width="116" ItemsSource="{Binding ThemeChoices}" SelectedItem="{Binding SelectedThemeChoice}">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="local:ThemeChoice">
+                <TextBlock Text="{Binding Name}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=language}" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" />
+          <ComboBox Width="100" ItemsSource="{Binding LanguageChoices}" SelectedItem="{Binding SelectedLanguageChoice}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="local:LanguageChoice">
                 <TextBlock Text="{Binding Name}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
@@ -37,66 +47,66 @@
       <Grid Margin="18" RowDefinitions="Auto,Auto,Auto,*">
         <Border Grid.Row="0" Classes="section-rule">
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="105,*,105,*">
-            <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Text="连接与认证" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="站点" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=connection}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=site}" VerticalAlignment="Center" />
             <TextBox Grid.Row="1" Grid.Column="1" Classes="field" Text="{Binding BaseUrl}" Margin="0,0,14,8" />
-            <TextBlock Grid.Row="1" Grid.Column="2" Text="邮箱" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=email}" VerticalAlignment="Center" />
             <TextBox Grid.Row="1" Grid.Column="3" Classes="field" Text="{Binding Email}" Margin="0,0,0,8" />
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="密码" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=password}" VerticalAlignment="Center" />
             <TextBox Grid.Row="2" Grid.Column="1" Classes="field" Text="{Binding Password}" PasswordChar="*" Margin="0,0,14,0" />
-            <TextBlock Grid.Row="2" Grid.Column="2" Text="Token" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=token}" VerticalAlignment="Center" />
             <TextBox Grid.Row="2" Grid.Column="3" Classes="field" Text="{Binding BearerToken}" PasswordChar="*" />
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="Cookie" VerticalAlignment="Center" Margin="0,8,0,0" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=cookie}" VerticalAlignment="Center" Margin="0,8,0,0" />
             <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Classes="field" Text="{Binding Cookie}" PasswordChar="*" Margin="0,8,0,0"
-                     ToolTip.Tip="站点开启 Cloudflare 5 秒盾时：在浏览器打开站点完成验证，复制 Cookie（需包含 cf_clearance）粘贴到这里" />
+                     ToolTip.Tip="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=cookie_tip}" />
           </Grid>
         </Border>
 
         <Border Grid.Row="1" Classes="section-rule">
           <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto,24,Auto,105,18,Auto,125,*">
             <Grid Grid.Row="0" Grid.ColumnSpan="10" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,0,0,10">
-              <TextBlock Text="路由策略" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Text="平台" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource AppTextSecondaryBrush}" />
+              <TextBlock Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=routing_strategy}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=platform}" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource AppTextSecondaryBrush}" />
               <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0"
-                          ToolTip.Tip="两个平台各存一套路由设置。切换平台会同时切换下面的偏好、价格范围与置信度，并重新载入该平台的分组和令牌">
+                          ToolTip.Tip="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=platform_tip}">
                 <RadioButton Content="OpenAI" GroupName="platform" IsChecked="{Binding IsOpenAi}" IsEnabled="{Binding CanChangePlatform}" Padding="14,7" />
                 <RadioButton Content="Anthropic" GroupName="platform" IsChecked="{Binding IsAnthropic}" IsEnabled="{Binding CanChangePlatform}" Padding="14,7" />
               </StackPanel>
             </Grid>
             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="0">
-              <RadioButton Content="省钱" GroupName="mode" IsChecked="{Binding IsEconomy}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
-              <RadioButton Content="均衡" GroupName="mode" IsChecked="{Binding IsBalanced}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
-              <RadioButton Content="极速" GroupName="mode" IsChecked="{Binding IsSpeed}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
+              <RadioButton Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=economy}" GroupName="mode" IsChecked="{Binding IsEconomy}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
+              <RadioButton Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=balanced}" GroupName="mode" IsChecked="{Binding IsBalanced}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
+              <RadioButton Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=speed}" GroupName="mode" IsChecked="{Binding IsSpeed}" IsEnabled="{Binding CanChangeRoutingMode}" Padding="14,7" />
             </StackPanel>
-            <TextBlock Grid.Row="1" Grid.Column="4" Text="分组粘性" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Grid.Column="4" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=group_stickiness}" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="1" Grid.Column="5" Minimum="0" Maximum="10" Increment="0.01" FormatString="0.00" Value="{Binding GroupStickiness}" />
-            <TextBlock Grid.Row="1" Grid.Column="7" Text="间隔 秒" VerticalAlignment="Center" />
+            <TextBlock Grid.Row="1" Grid.Column="7" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=polling_interval}" VerticalAlignment="Center" />
             <NumericUpDown Grid.Row="1" Grid.Column="8" Minimum="30" Maximum="3600" Increment="30" Value="{Binding PollingIntervalSeconds}" />
-            <CheckBox Grid.Row="1" Grid.Column="9" Content="安全保存认证" IsChecked="{Binding PersistCredentials}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <CheckBox Grid.Row="1" Grid.Column="9" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=secure_auth}" IsChecked="{Binding PersistCredentials}" HorizontalAlignment="Right" VerticalAlignment="Center" />
             <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="6" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
-              <TextBlock Text="价格范围" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=price_range}" VerticalAlignment="Center" />
               <TextBox Width="105" Classes="field" Text="{Binding MinimumPriceMultiplierText}" MaxLength="20" />
-              <TextBlock Text="至" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=to}" VerticalAlignment="Center" />
               <TextBox Width="105" Classes="field" Text="{Binding MaximumPriceMultiplierText}" MaxLength="20" />
             </StackPanel>
-            <Expander Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="10" Header="置信度高级设置" Margin="0,10,0,0">
+            <Expander Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="10" Header="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=confidence_advanced}" Margin="0,10,0,0">
               <Grid ColumnDefinitions="Auto,100,18,Auto,100" Margin="0,10,0,0">
-                <TextBlock Grid.Column="0" Text="影响强度" VerticalAlignment="Center" />
-                <NumericUpDown Grid.Column="1" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.00" Value="{Binding ConfidenceImpact}" ToolTip.Tip="范围 0-2" />
-                <TextBlock Grid.Column="3" Text="最低置信度" VerticalAlignment="Center" />
-                <NumericUpDown Grid.Column="4" Minimum="0" Maximum="1" Increment="0.01" FormatString="0.00" Value="{Binding MinimumConfidence}" ToolTip.Tip="范围 0-1" />
+                <TextBlock Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=confidence_impact}" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.00" Value="{Binding ConfidenceImpact}" ToolTip.Tip="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=range_0_2}" />
+                <TextBlock Grid.Column="3" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=minimum_confidence}" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="4" Minimum="0" Maximum="1" Increment="0.01" FormatString="0.00" Value="{Binding MinimumConfidence}" ToolTip.Tip="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=range_0_1}" />
               </Grid>
             </Expander>
           </Grid>
         </Border>
 
         <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*" Margin="0,0,0,14">
-          <Button Grid.Column="0" Classes="command" Content="保存" Command="{Binding SaveCommand}" Margin="0,0,8,0" />
-          <Button Grid.Column="1" Classes="command" Content="刷新" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
-          <Button Grid.Column="2" Classes="command" Content="模拟" Command="{Binding DryRunCommand}" Margin="0,0,8,0" />
-          <Button Grid.Column="3" Classes="command" Content="立即路由" Command="{Binding RouteCommand}" Margin="0,0,8,0" />
-          <Button Grid.Column="4" Classes="command" Content="手动选择" Command="{Binding ManualRouteCommand}" Margin="0,0,8,0" />
-          <ToggleButton Grid.Column="5" Classes="command" Content="自动路由" IsChecked="{Binding AutoRouting}" />
+          <Button Grid.Column="0" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=save}" Command="{Binding SaveCommand}" Margin="0,0,8,0" />
+          <Button Grid.Column="1" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=refresh}" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
+          <Button Grid.Column="2" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=simulate}" Command="{Binding DryRunCommand}" Margin="0,0,8,0" />
+          <Button Grid.Column="3" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=route_now}" Command="{Binding RouteCommand}" Margin="0,0,8,0" />
+          <Button Grid.Column="4" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=manual_select}" Command="{Binding ManualRouteCommand}" Margin="0,0,8,0" />
+          <ToggleButton Grid.Column="5" Classes="command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=auto_route}" IsChecked="{Binding AutoRouting}" />
           <ProgressBar Grid.Column="6" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="140" Height="4" HorizontalAlignment="Right" VerticalAlignment="Center" />
         </Grid>
 
@@ -104,15 +114,15 @@
           <Border Grid.Row="0" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
             <Grid RowDefinitions="38,*">
               <Grid Grid.Row="0" ColumnDefinitions="54,64,*,90,110,110,110,100,150" Background="{DynamicResource AppSurfaceAltBrush}">
-                <TextBlock Grid.Column="0" Text="禁用" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=disable}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <Button Grid.Column="1" Classes="table-header" Content="{Binding GroupHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="GroupId" Margin="10,0,0,0" />
                 <Button Grid.Column="2" Classes="table-header" Content="{Binding PlanHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="Plan" />
                 <Button Grid.Column="3" Classes="table-header" Content="{Binding MultiplierHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="Multiplier" />
                 <Button Grid.Column="4" Classes="table-header" Content="{Binding LatencyHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="Latency" />
                 <Button Grid.Column="5" Classes="table-header" Content="{Binding ConfidenceHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="Confidence" />
                 <Button Grid.Column="6" Classes="table-header" Content="{Binding WeightedScoreHeader}" Command="{Binding SortProvidersCommand}" CommandParameter="WeightedScore" />
-                <TextBlock Grid.Column="7" Text="状态" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="8" Text="最后样本" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="7" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=status}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="8" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=last_sample}" VerticalAlignment="Center" FontWeight="SemiBold" />
               </Grid>
               <ListBox Grid.Row="1" ItemsSource="{Binding Providers}" SelectedItem="{Binding SelectedProvider}" SelectionMode="Single" BorderThickness="0">
                 <ListBox.ItemTemplate>
@@ -122,7 +132,7 @@
                                     Classes="blacklist-toggle"
                                     IsChecked="{Binding Blacklisted}"
                                     ToolTip.Tip="{Binding BlacklistToolTip}"
-                                    AutomationProperties.Name="切换分组禁用状态"
+                                    AutomationProperties.Name="Toggle group blacklist status"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center">
                         <PathIcon Width="10"
@@ -148,12 +158,12 @@
           <Border Grid.Row="2" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="4">
             <Grid RowDefinitions="38,*">
               <Grid Grid.Row="0" ColumnDefinitions="72,80,*,110,100,180" Background="{DynamicResource AppSurfaceAltBrush}">
-                <TextBlock Grid.Column="0" Text="路由" Margin="10,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="0" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=route}" Margin="10,0" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <TextBlock Grid.Column="1" Text="ID" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <TextBlock Grid.Column="2" Text="Key" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="3" Text="状态" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="4" Text="分组" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <TextBlock Grid.Column="5" Text="分组名称" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="3" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=status}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="4" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=group}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                <TextBlock Grid.Column="5" Text="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=group_name}" VerticalAlignment="Center" FontWeight="SemiBold" />
               </Grid>
               <ListBox Grid.Row="1" ItemsSource="{Binding Keys}" BorderThickness="0">
                 <ListBox.ItemTemplate>
@@ -178,7 +188,7 @@
     <Border Grid.Row="2" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="0,1,0,0" Padding="14,5">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Classes="status" Classes.success="{Binding StatusIsSuccess}" Classes.error="{Binding StatusIsError}" Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
-        <Button Grid.Column="1" Classes="status-command" Content="访问站点" Command="{Binding VisitSiteCommand}" />
+        <Button Grid.Column="1" Classes="status-command" Content="{Binding Language, Converter={StaticResource LanguageText}, ConverterParameter=visit_site}" Command="{Binding VisitSiteCommand}" />
       </Grid>
     </Border>
   </Grid>
